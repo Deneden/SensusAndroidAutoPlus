@@ -430,6 +430,7 @@ def main():
     t = told(map_dpi=240, map_w=480, map_theme=2); check("the still map has it too", dict(unpb(dict(unpb(one(t.services[11][1], 4)))[11])).get(4) == 2, t.services[11])
     u.night(0); t = told(protocol=43, ui_theme=1); m = dict(unpb(dict(unpb(one(t.services[1][1], 4)))[11])); check("with ui_theme the big picture has a theme too, light by day, and its margins beside it", m.get(4) == 1 and 5 not in m and 1 in m, m)
     u.night(1); t = told(protocol=43, ui_theme=1); check("dark by night", dict(unpb(dict(unpb(one(t.services[1][1], 4)))[11])).get(4) == 2); u.night(0)
+    t = told(protocol=43, ui_theme=3); check("ui_theme 3: automatic, and named", dict(unpb(dict(unpb(one(t.services[1][1], 4)))[11])).get(4) == 0)
     t = told(protocol=6, ui_theme=1); check("not for a phone that is asked for 1.6", 11 not in dict(unpb(one(t.services[1][1], 4))), t.services[1])
     before = told(bluetooth=b"00:11:22:33:44:55", hide_clock=1).told
     live = dict(map_dpi=140, map_w=640, map_beside=1, map_ahead=2, map_edge_x=80, map_edge_top=140, map_edge_y=44)

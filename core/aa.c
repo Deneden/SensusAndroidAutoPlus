@@ -260,12 +260,13 @@ static void more_of_it(pbw *v, int margin_w, int margin_h, int edge_x, int edge_
     pb_int(&side, 1, top); pb_int(&side, 2, i == 1 ? margin_h - top : edge_y); pb_int(&side, 3, x); pb_int(&side, 4, i == 1 ? margin_w - x : x);
     pb_sub(&all, i, &side);
   }
-  if (theme) pb_int(&all, 4, theme);                   /* 1 light, 2 dark; without it the phone goes by the hour */
+  if (theme >= 0) pb_int(&all, 4, theme);              /* 0 as the night sensor says, 1 light, 2 dark; -1: not named at all */
   if (ours) pb_int(&all, 5, ours);
   pb_sub(v, 11, &all);
 }
 
-static int theme(aa *s) { return s->conf.ui_theme && s->conf.protocol >= 43 ? s->night ? 2 : 1 : 0; }      /* what the phone is to draw its own bars and menus in; the map goes by the night sensor */
+static int theme(aa *s) { return (s->conf.ui_theme == 1 || s->conf.ui_theme == 2) && s->conf.protocol >= 43 ? s->night ? 2 : 1 : 0; }
+static int themed(aa *s) { return s->conf.ui_theme && s->conf.protocol >= 43; }      /* a theme is named to the phone at all; with ui_theme 3 it is 0, "automatic" */      /* what the phone is to draw its own bars and menus in; the map goes by the night sensor */
 static void send_services(aa *s)
 {
   static u8 all_b[2048];
@@ -284,7 +285,7 @@ static void send_services(aa *s)
   pb_int(&v, 9, c->dpi);
   pb_int(&v, 10, 3);                                   /* H.264, for phones that look here */
   s->theme_told = theme(s);
-  if (c->protocol >= 43 && (c->hide_clock || c->ui_theme)) more_of_it(&v, c->margin_w, c->margin_h, 0, 0, 0, c->hide_clock ? 1 : 0, s->theme_told);      /* its bars light or dark: seen in a car, a phone told day drew its map light and its bars dark */
+  if (c->protocol >= 43 && (c->hide_clock || c->ui_theme)) more_of_it(&v, c->margin_w, c->margin_h, 0, 0, 0, c->hide_clock ? 1 : 0, themed(s) ? s->theme_told : -1);      /* its bars light or dark: seen in a car, a phone told day drew its map light and its bars dark */
       /* from 4.3 on the clock is left out for this, and no longer for field 13 below */
   pb_init(&w, b, sizeof b);
   pb_int(&w, 1, 3);                                    /* H.264 */
@@ -303,7 +304,7 @@ static void send_services(aa *s)
     pb_int(&v, 5, c->map_dpi);
     if (c->map_beside) { pb_int(&v, 7, 800); pb_int(&v, 9, c->map_dpi); } else pb_int(&v, 8, 10000);
     pb_int(&v, 10, 3);
-    more_of_it(&v, beside, above, c->map_edge_x, c->map_edge_top, c->map_edge_y, 5, c->map_theme);      /* the turns are shown by us: the phone need not draw them on it */
+    more_of_it(&v, beside, above, c->map_edge_x, c->map_edge_top, c->map_edge_y, 5, c->map_theme ? c->map_theme : -1);      /* the turns are shown by us: the phone need not draw them on it */
     pb_init(&w, b, sizeof b);
     pb_int(&w, 1, 3);
     pb_sub(&w, 4, &v);
@@ -498,7 +499,7 @@ static void send_layout(aa *s)
   int top = c->margin_h / 2, left = c->margin_w / 2;
   pb_init(&m, b3, sizeof b3);
   pb_int(&m, 1, top); pb_int(&m, 2, c->margin_h - top + s->below); pb_int(&m, 3, left); pb_int(&m, 4, c->margin_w - left);
-  pb_init(&u, b2, sizeof b2); pb_sub(&u, 1, &m); if (th) pb_int(&u, 4, th);      /* the theme with it each time, and by itself at dusk and dawn */
+  pb_init(&u, b2, sizeof b2); pb_sub(&u, 1, &m); if (themed(s)) pb_int(&u, 4, th);      /* the theme with it each time, and by itself at dusk and dawn */
   pb_init(&w, b, sizeof b); pb_sub(&w, 1, &u);
   send_pb(s, CH_VIDEO, S_LAYOUT, &w);
   if (th != s->theme_told) { s->theme_at = now | 1; say(s, AA_INFO, "[aa] the phone is asked to draw its bars %s", th == 2 ? "dark" : "light"); }

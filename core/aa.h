@@ -76,7 +76,8 @@ typedef struct {
   int touch_micros;                                    /* 1: touches are timed in microseconds, as up to 3.3.0. 0: in nanoseconds, which is what the car's own Android Auto
                                                           was found to send (by others, in its program). Phones took both so far */
   int ui_theme;                                        /* 0: the phone chooses the colours of its own bars and menus (dark, as seen). 1: told light by day and dark by night as it
-                                                          connects, and kept until it connects again. 2: told anew when day turns to night, into a picture that has run a while */
+                                                          connects, and kept until it connects again. 2: told anew when day turns to night, into a picture that has run a while, which ended
+                                                          the connection with the one phone it was tried on. 3: told "automatic", for the phone to go by the night sensor itself */
   char bluetooth[20];                                  /* the car's address, "" to leave calls to the car's own Bluetooth */
   int protocol;                                        /* 1 to 7: version 1.x is asked for; from 10 on both numbers, 43 is 4.3. From there on the phone leaves its card with the next turn out of the map */
   char name[40], version[24];
