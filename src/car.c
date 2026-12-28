@@ -223,10 +223,11 @@ static DWORD car_thread(void *unused)
   void *hu = info ? info() : 0;
   LOG("[car] the car's speed messages are heard: %d. Until one comes, the phone is told that the car stands", hu && listen ? listen(hu, hu_listener) & 0xFF : 0);
   const int display = !old_unit();
-  if (display) place_start();                          /* as the display: only on a 3.2 */
+  int placing = 0;
   for (u32 i = 0; ; i++) {
     int mode = g_set.night, car = dark(mode), n = mode ? mode == 2 : car;      /* keep reading the car during a manual override */
     if (n != night) { night = n; LOG("[car] Android Auto is told: %s%s", n ? "night" : "day", mode ? " (as set by hand)" : ""); session_night(n); }
+    if (display && g_set.car_position && !placing) { placing = 1; place_start(); }      /* only on a 3.2, and only once "Position: Car" is chosen: before that the car is not asked */
     if (display) look_at_display();
     if (i % 3 == 2) processors();
     if (i % 15 == 14) {

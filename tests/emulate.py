@@ -2789,7 +2789,9 @@ def story_142():
 
 def story_151():
     """where the car is: the phone is told, the log is not"""
-    start(); place(4); advance(3000); check("the position is asked for", Car.place and Car.place_asked == 1)
+    start(); place(4); advance(3000); check("as it comes the car is not asked for its position", not Car.place and not Car.place_asked)
+    p = new_phone(); plug(p); check("a picture", session(p)); check("and the phone is not offered it: it uses its own", [(1, 1)] not in [unpb(v) for _, v in p.services[3][1]], p.services[3]); unplug(); advance(3000)
+    emit("command(int,int)", 28, 1); advance(3000); check("\"Position: Car\": kept, and the position is asked for", "car_position = 1" in open(os.path.join(DATA, "settings.txt")).read() and Car.place and Car.place_asked == 1)
     tell = lambda lat, lon: tell_car(1, round(lon * 3600000), round(lat * 3600000), 0x11, 0x22, 0x33, 0x44, 0, 0, who=Car.place)
     places = lambda p: [dict(unpb(one(m, 1))) for c, _, k, m in p.got if (c, k) == (3, 0x8003) and one(m, 1) is not None]
     tell(48.8584, 2.2945); p = new_phone(); plug(p); check("a picture", session(p)); check("the phone is offered it", [(1, 1)] in [unpb(v) for _, v in p.services[3][1]], p.services[3])

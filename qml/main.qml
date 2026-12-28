@@ -103,6 +103,7 @@ Item {
     property int mapWidth: 0                        // the live map's picture in a size of its own, for a driver display theme that shows more; 0: 640x480
     property int mapHeight: 0
     property int turnCard: 1                        // the next turn on the live map: 0 our card, 1 the one the phone draws itself
+    property int carPosition: 0                     // 1: the phone is offered the position from the car's own GPS; not on an IHU 3.0
     property int turnPictures: 1                    // 1: a roundabout is shown with the navigation app's own picture
     property int voiceVolume: 175                   // how loud directions and the assistant are beside the music, in percent of how the phone sends them
     property int voiceSource: 0                     // 1: directions and the assistant on the car's own source for them, with its own volume
@@ -458,7 +459,7 @@ Item {
         MouseArea { anchors.fill: parent }     // nothing leaks through to the page behind
         Column {
             objectName: "advancedRows"
-            x: 24; y: 20; width: parent.width - 48; spacing: 16
+            x: 24; y: 20; width: parent.width - 48; spacing: 14
             Item {
                 width: parent.width; height: 60
                 Press { width: 120; height: 60; label: "Back"; onHit: plane.advanced = false }
@@ -470,6 +471,11 @@ Item {
                 objectName: "voiceSource"; visible: plane.oldUnit30 === 0
                 width: parent.width; height: 88
                 Choice { width: parent.width; height: 88; name: "Voice channel"; values: [0, 1]; texts: ["With music", "Car's own"]; now: plane.voiceSource; onPicked: plane.command(22, value) }
+            }
+            Card {
+                objectName: "carPosition"; visible: plane.oldUnit30 === 0
+                width: parent.width; height: 88
+                Choice { width: parent.width; height: 88; name: "Position"; values: [0, 1]; texts: ["Phone", "Car"]; now: plane.carPosition; onPicked: { if (value !== now) { plane.command(28, value); plane.askAnew(); } } }
             }
             Text { text: "Driver display"; color: plane.soft; font.pixelSize: 27 }
             Card {

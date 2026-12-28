@@ -77,6 +77,7 @@ typedef struct {
   int defaults;                                        /* which round of new values "as they come" this unit has had, see settings_load */
   int map_song;                                        /* 1: what plays is told on the live map too, below it, and the phone keeps to what is above. */
   int song_alone;                                      /* 1: with map_song, the song is there without the map. The phone goes on drawing its map, and strip.c paints it over: so the way to the display is the same */
+  int car_position;                                    /* 1: the phone is offered the position from the car's own GPS (an IHU 3.2). 0, as it comes: the phone uses its own */
 } settings;
 extern settings g_set;
 void settings_load(void);

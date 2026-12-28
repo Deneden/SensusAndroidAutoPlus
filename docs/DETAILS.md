@@ -124,7 +124,7 @@ The outgoing `sensor values (8003)` lines show `10:{1:1}` for night and `10:{1:0
 then restore **Auto**. If the outgoing values change but the map does not, check for a forced theme on the phone.
 
 ## The car's position
-On an IHU 3.2 the phone is offered the position from the car's own GPS (`QVICIFLocation`): latitude and longitude, about once a second. Whether it uses them is up to the phone. Speed, direction and
+With **Advanced → Position → Car** (`car_position = 1`; as it comes it is **Phone**, and the car is not asked) the phone is offered, on an IHU 3.2, the position from the car's own GPS (`QVICIFLocation`): latitude and longitude, about once a second. Whether it uses them is up to the phone. Speed, direction and
 how exact the position is are not told yet. The log says that a position came (`[car] the first position has come`), never where.
 
 ## The small view

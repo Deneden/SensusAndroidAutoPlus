@@ -124,7 +124,7 @@ def _whole(label):                                    # the name of a choice end
     c = _item(label); view.grabWindow()
     frames = [s for s in c.parentItem().childItems() if s is not c and s.width() >= 300]
     return bool(frames) and c.x() + c.property("contentWidth") + 8 <= min(s.x() for s in frames)
-commands.clear(); tap(*find("Car's own")); check("the voice channel: the car's own sends command 22", commands == [(22, 1)], commands)
+commands.clear(); tap(*find("Car's own")); check("the voice channel: the car's own sends command 22", commands == [(22, 1)], commands); check("the position is the phone's as it comes", root.property("carPosition") == 0); commands.clear(); tap(*find("Car")); check("the position from the car: command 28", commands == [(28, 1)], commands)
 _t = root.findChild(QObject, "voiceVolumeTrack"); _at = lambda pc: _t.mapToScene(QPointF(_t.width() * pc / 100, _t.height() / 2)).toPoint(); _said = lambda: root.findChild(QObject, "voiceVolumeValue").property("text")
 check("the voice volume: 175% as it comes", _said() == "175%", _said()); commands.clear(); QTest.mousePress(view, Qt.LeftButton, Qt.NoModifier, _at(20)); QTest.mouseMove(view, _at(60)); a = _said(); QTest.mouseRelease(view, Qt.LeftButton, Qt.NoModifier, _at(60))
 check("the voice volume: a slide to 200%, in steps of five", a == "200%" and commands == [(23, 200)], (a, commands)); root.setProperty("voiceVolume", 200); check("and it stays", _said() == "200%")

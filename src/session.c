@@ -346,7 +346,7 @@ void session_open(int wireless)
   map_low = song;
   aac_asked = c.aac = wireless && g_set.wifi_aac && !aac_refused;
   c.sound_ahead = wireless ? 16 : 0;
-  c.location = !old_unit();                            /* only seen on a 3.2 */
+  c.location = g_set.car_position && !old_unit();      /* only if it is wanted, and only seen on a 3.2 */
   plain_why = 0; got_to = 0; far_at = GetTickCount() - 1000;
   sound_way(wireless);
   put(c.bluetooth, sizeof c.bluetooth, g_set.bluetooth);
