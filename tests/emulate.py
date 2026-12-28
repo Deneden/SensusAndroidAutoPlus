@@ -2401,6 +2401,7 @@ def story_147():
     p.message(10, 0x8003, pb((1, "\u5357\u4eac"), (2, "Somebody"))); map_part(p, 1); advance(400); check("a song in Chinese: the title is drawn, the name beside it is ours", names()[n:] == ["\u5357\u4eac"], names()[n:])
     check("the page knows that the phone keeps room for the song", props["songRoom"] == 1)
     f = len(map_foci(p)); emit("command(int,int)", 27, 1); advance(100); check("the song alone, on a 3.0: a whole picture is asked for, as the phone sends none of a map that stands still", map_foci(p)[f:] == [2, 1], map_foci(p)[f:]); emit("command(int,int)", 27, 0)
+    emit("command(int,int)", 12, 0); advance(1200); check("the map given up for this session: the page knows that there is no room either", props["songRoom"] == 0)
     advance(1500); check("no name in the log", not any(x in the_log() for x in ("Storgatan", "Somebody", street, "\u5357\u4eac"))); unplug(); advance(3000)
 
 

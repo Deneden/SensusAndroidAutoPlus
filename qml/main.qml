@@ -70,7 +70,7 @@ Item {
         else { songNext = false; if (oldUnit) asking = 3; else mapsOn(); }
     }
     function pickSong(on) {
-        if (on && mapThere && map === 3) { command(26, 1); askAnew(); }      // the phone has to draw its map higher
+        if (on && mapThere && map === 3) { if (songAlone) command(27, 0); command(26, 1); askAnew(); }      // the phone has to draw its map higher
         else if (on && mapThere) { command(26, 1); command(12, 3); askAnew(); }      // the old still map: the live one takes its place
         else if (on) { songNext = true; if (oldUnit) asking = 3; else mapsOn(); }
         else if (mapThere) { command(26, 0); askAnew(); }
@@ -126,7 +126,7 @@ Item {
     onStageChanged: { if (stage < 7) got = stage; }
     onConnectedChanged: { if (!connected) { got = 0; if (asking === 2) asking = 0; } }
     onLeafChanged: { asking = 0; sizeKeys.visible = false; }
-    onFullChanged: asking = 0
+    onFullChanged: { asking = 0; sizeKeys.visible = false; }
     onShowingChanged: { sizeKeys.visible = false; if (showing) { leaf = 0; side = 0; advanced = false; } }
 
     // ---- the colours, by the role they play: Material Design 3, dark, as SPAppstore ----

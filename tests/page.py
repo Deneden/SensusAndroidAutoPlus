@@ -165,7 +165,7 @@ commands.clear(); tap(*find("60")); check("other FPS too", commands == [(4, 60)]
 commands.clear(); tap(*find("720p")); tap(*find("30")); check("what is used already: nothing", not commands and ask() == 0, (commands, ask())); put(connected=0)
 
 
-def flip(name): f = root.findChild(QObject, name); c = f.mapToScene(QPointF(f.width() - 60, f.height() / 2)); tap(int(c.x()), int(c.y()))
+def flip(name): view.grabWindow(); f = root.findChild(QObject, name); c = f.mapToScene(QPointF(f.width() - 60, f.height() / 2)); tap(int(c.x()), int(c.y()))
 
 
 def hint(name): f = root.findChild(QObject, name + "Hint"); return "" if f.property("truncated") or not f.isVisible() else f.property("text")
@@ -209,11 +209,13 @@ state(3, 1, 1); r = press("song"); check("the last one away: the display is the 
 state(3, 0, 0); check("the map alone", on() == (True, False)); r = press("maps"); check("away: the car's too", r == ([(12, 0)], 0), r)
 state(0, 1, 1); check("a song that was wanted beside a map that is off: neither is on", on() == (False, False)); r = press("maps"); check("the map then comes as a map", r == ([(26, 0), (27, 0), (12, 3)], 2), r)
 state(3, 1, 1, 0); r = press("maps"); check("a phone that keeps no room for the song below the map: it has to be connected anew", r == ([(27, 0)], 2), r)
-state(3, 1, 1); put(mapHeld=1); view.grabWindow(); check("held after a restart: Music alone says so", "off and on" in hint("song"), hint("song")); r = press("maps"); check("and the map switched on tries again", r == ([(27, 0), (12, 3)], 0), r); put(mapHeld=0)
+state(3, 1, 1, 0); put(mapHeld=1); view.grabWindow(); check("held after a restart: Music alone says so", "off and on" in hint("song"), hint("song")); r = press("maps"); check("and the map switched on tries again, with the phone connected anew", r == ([(27, 0), (12, 3)], 2), r); put(mapHeld=0)
 state(1, 0, 0); r = press("song"); check("beside the old still map: the live map and the song", r == ([(26, 1), (12, 3)], 2), r)
 state(3, 0, 1); check("a file with the song alone, and no song: the map, as it is seen", on() == (True, False))
 state(3, 0, 0); put(mapArea=3, mapWidth=0, mapHeight=0, connected=0, advanced=1); view.grabWindow(); _k = root.findChild(QObject, "sizeKeys"); tap(*find("Tap to enter")); a = _k.isVisible(); was_ = root.property("stage"); put(stage=6, projecting=1, videoBad=0, pages=0); view.grabWindow(); b = _k.isVisible(); put(projecting=0, stage=was_); view.grabWindow()
-check("the phone's picture comes while a size is typed: the keys go, and do not come back", a and not b and not _k.isVisible(), (a, b, _k.isVisible())); leaf(1); side(1); put(mapArea=0)
+check("the phone's picture comes while a size is typed: the keys go, and do not come back", a and not b and not _k.isVisible(), (a, b, _k.isVisible())); leaf(1); side(1)
+put(mapArea=3, advanced=1); view.grabWindow(); tap(*find("Tap to enter")); a = _k.isVisible(); put(layoutState=3); b = _k.isVisible(); put(layoutState=4); view.grabWindow(); check("the home button while a size is typed: no keys over the small view", a and not b and not _k.isVisible(), (a, b)); put(mapArea=0, advanced=0)
+state(3, 0, 1); r = press("song"); check("and Music there: both", r == ([(27, 0), (26, 1)], 2), r)
 state(0, 0, 0); put(oldUnit=1); r = press("song"); check("an IHU 3.0: the warning first for the song too", r == ([], 3), r); tap(*find("Turn on anyway")); check("then the song alone", commands == [(26, 1), (27, 1), (12, 3)] and ask() == 2, commands)
 state(3, 0, 0); put(oldUnit=0, smallDisplay=1); check("no 12.3-inch display: no song on it either", find("Music") is None); put(smallDisplay=0, connected=0); root.setProperty("asking", 0)
 check("turn by turn is ours as it comes", root.property("turnCard") == 0); commands.clear(); tap(*find("App's")); check("turn by turn, the app's: command 25", commands == [(25, 1)], commands)
