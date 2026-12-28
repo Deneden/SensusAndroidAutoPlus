@@ -28,7 +28,7 @@ import second  # noqa: E402
 STORY = sys.argv[1] if len(sys.argv) > 1 else "1"
 VERBOSE = "-v" in sys.argv
 PKG = os.path.join(HERE, "build", "pkg")
-TEST = os.path.join(HERE, "build", "ihu", "test.exe") if STORY in ("106", "107", "113", "119", "135", "139", "140", "141", "147") else None      # python build.py test: with stand-ins for the map's decoder and surface
+TEST = os.path.join(HERE, "build", "ihu", "test.exe") if STORY in ("106", "107", "113", "119", "135", "139", "140", "141", "149") else None      # python build.py test: with stand-ins for the map's decoder and surface
 CPU = os.environ.get("CPU", "A9")                        # A9: the processor of an IHU 3.0; A15: of a 3.2
 OUT = os.path.join(HERE, "build", "emulate", CPU + "-" + STORY)
 CERTS = os.path.join(HERE, "build", "host", "certs")
@@ -1006,8 +1006,11 @@ def expected(n, w, h, row, rows, x, cw):
     return b"".join(y[i * row + x:i * row + x + cw] for i in range(h)), b"".join(uv[i * row + x:i * row + x + cw] for i in range(h // 2))
 
 
-def start(state=3):
+def start(state=3, new=False):
     global layout, gui
+    if not new:                                          # the stories are told with turn by turn and roundabouts ours, as before 3.4.11: a unit that has had its new values
+        os.makedirs(DATA, exist_ok=True); f = os.path.join(DATA, "settings.txt"); t = open(f, newline="").read() if os.path.exists(f) else ""
+        if "defaults" not in t: open(f, "w", newline="").write(t + "defaults = 1\r\n")
     layout = (8, 320, 748, 576, 8, 499, 3) if state == 3 else (0, 0, 0, 0, 0, 0, state)
     cmd = alloc(256); wput(cmd, '0x00000004 0x000000da "" "" 0:3:1:0:0x0a:2')
     gui = Thread(base + entry, (1, 0, cmd), "GUI"); all_threads.append(gui)
@@ -1914,7 +1917,7 @@ def live_map(part):
         if part == 13:
             p = connect(); p = ask((18, 3), (19, 2400), (20, 700)); r = room(); check("a picture of 1200x350 over all of the plane: its rows count", (r[1], r[2]) == (120 * 350 // 480, 212 * 350 // 480) and shown() == (10000, 291, 390), r)
             p = ask((21, 0)); r = room(); top = (480 - 640 * 350 // 1200) // 2; check("in its own shape, black above and below: what the song covers of it", not r.get(1) and abs(r[2] - (480 - 268 - top) * 1200 // 640) <= 2 and shown() == (10000, 291, 390), (r, top))
-            p.message(10, 0x8003, pb((1, "\u5357\u4eac"), (2, "Band"))); draw(1200); a = seen(Plane.frames[-1][1]); check("a title in Chinese is drawn by the unit, once", [t for t, h in Ink.drawn] == ["\u5357\u4eac"] and sum(min(a(x, y)) > 235 for x in range(100, 150) for y in range(290, 340)) > 400, Ink.drawn); return
+            p.message(10, 0x8003, pb((1, "\uc11c\uc6b8"), (2, "Band"))); draw(1200); a = seen(Plane.frames[-1][1]); check("a title in Korean, which neither our letters nor the Japanese ones have, is drawn by the unit, once", [t for t, h in Ink.drawn] == ["\uc11c\uc6b8"] and sum(min(a(x, y)) > 235 for x in range(100, 150) for y in range(290, 340)) > 400, Ink.drawn); return
         p = connect(); r = room()
         check("numbers from the file that leave no room for a song: they stay, and the map is whole", r == {1: 300, 2: 72, 3: 80, 4: 80} and shown()[0] == 0 and "no room for the song" in the_log(), r)
         p = ask((18, 0)); r = room(); check("the car's own theme, and the sides where the gauges are widest", r == {1: 120, 2: 212, 3: 96, 4: 96} and shown() == (10000, 291, 390), r)
@@ -2362,6 +2365,23 @@ def story_39():
     live_map(6)
 
 
+def story_145():
+    """turn by turn and roundabouts are the navigation app's own as it comes: on a new unit, and once on one that has its settings from before"""
+    start(new=True); place(4); advance(2500)
+    check("a new unit: the app's card, the app's picture of a roundabout, the live map standard", (props["turnCard"], props["turnPictures"], props["mapArea"]) == (1, 1, 0), (props["turnCard"], props["turnPictures"], props["mapArea"]))
+    p = new_phone(); plug(p); check("up", session(p)); asked = dict(p.services[9][1])
+    check("the phone is asked for 1.6, where it draws its own card, and for pictures of the turns", p.asked == 6 and asked[2] == 1, (p.asked, asked)); unplug(); advance(2500)
+
+
+def story_146():
+    """a unit with settings from before 3.4.11: they are set once, said in the log and saved; after that they are the user's"""
+    os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("map_card = 0\r\nturn_pictures = 0\r\nlive_map_area = 2\r\nvoice_volume = 120\r\n")
+    start(new=True); place(4); advance(2500); t = open(os.path.join(DATA, "settings.txt")).read()
+    check("set once", (props["turnCard"], props["turnPictures"], props["mapArea"]) == (1, 1, 0) and "the navigation app's own from now on" in the_log(), (props["turnCard"], props["turnPictures"], props["mapArea"]))
+    check("saved, with the mark that it is done, and nothing else touched", all(x in t for x in ("map_card = 1", "turn_pictures = 1", "live_map_area = 0", "defaults = 1", "voice_volume = 120")), t)
+    emit("command(int,int)", 25, 0); advance(1700); t = open(os.path.join(DATA, "settings.txt")).read(); check("ours again, if the user wants it: kept with the mark", "map_card = 0" in t and "defaults = 1" in t, t)
+
+
 def story_144():
     """a roundabout with the navigation app's own picture: Waze gives a number that is not the exit, and draws its picture right"""
     last = lambda: Dim.shown[-1][1:3] if Dim.shown else None
@@ -2380,13 +2400,13 @@ def story_144():
     p.message(9, 0x8004, pb((1, "Ring Road"), (2, 1), (3, 13), (4, own), (5, 2), (6, 180))); advance(2500); check("the older message with a picture in it: taken too", Dim.shown[-1][3] == own, len(Dim.shown[-1][3]))
 
 
-def story_145():
+def story_147():
     """the song below the live map, with every size the map can have"""
     os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("map_song = 1\r\nlive_map_edge_top = 300\r\n")
     live_map(12)
 
 
-def story_147():
+def story_149():
     """a street and a song in writing that our own letters lack: drawn by the unit's Qt, on the page's thread"""
     want_map(); s = make_30(); start(); place(4); advance(4000)
     def route(road, m=100): p.message(9, 0x8003, pb((1, 1))); p.message(9, 0x8006, pb((1, pb((1, pb((1, 7))), (2, pb((1, road))))))); p.message(9, 0x8007, pb((1, pb((1, pb((1, m), (2, "100"), (3, 1))), (2, 9)))))
@@ -2396,16 +2416,16 @@ def story_147():
     check("Arabic: drawn once, the street alone, at three times the size", names() == [street] and Ink.drawn[0][1] == 75, Ink.drawn); check("and all is given back", Ink.alive == Dim.freed == 1, (Ink.alive, Dim.freed))
     for i in range(3, 9): map_part(p, i); advance(100)
     check("not again for every picture", len(Ink.drawn) == 1, Ink.drawn)
-    p.message(10, 0x8003, pb((1, "\u5317\u4eac"), (2, "Somebody"))); map_part(p, 9); advance(400); check("music is off: its title is not drawn", len(Ink.drawn) == 1, Ink.drawn)
+    p.message(10, 0x8003, pb((1, "\ubd80\uc0b0"), (2, "Somebody"))); map_part(p, 9); advance(400); check("music is off: its title is not drawn", len(Ink.drawn) == 1, Ink.drawn)
     emit("command(int,int)", 26, 1); unplug(); advance(3000); p = new_phone(); plug(p); check("with music on the map", session(p)); with_map(p); advance(300); n = len(Ink.drawn)
-    p.message(10, 0x8003, pb((1, "\u5357\u4eac"), (2, "Somebody"))); map_part(p, 1); advance(400); check("a song in Chinese: the title is drawn, the name beside it is ours", names()[n:] == ["\u5357\u4eac"], names()[n:])
+    p.message(10, 0x8003, pb((1, "\uc11c\uc6b8"), (2, "Somebody"))); map_part(p, 1); advance(400); check("a song in Korean: the title is drawn, the name beside it is ours", names()[n:] == ["\uc11c\uc6b8"], names()[n:])
     check("the page knows that the phone keeps room for the song", props["songRoom"] == 1)
     f = len(map_foci(p)); emit("command(int,int)", 27, 1); advance(100); check("the song alone, on a 3.0: a whole picture is asked for, as the phone sends none of a map that stands still", map_foci(p)[f:] == [2, 1], map_foci(p)[f:]); emit("command(int,int)", 27, 0)
     emit("command(int,int)", 12, 0); advance(1200); check("the map given up for this session: the page knows that there is no room either", props["songRoom"] == 0)
-    advance(1500); check("no name in the log", not any(x in the_log() for x in ("Storgatan", "Somebody", street, "\u5357\u4eac"))); unplug(); advance(3000)
+    advance(1500); check("no name in the log", not any(x in the_log() for x in ("Storgatan", "Somebody", street, "\uc11c\uc6b8"))); unplug(); advance(3000)
 
 
-def story_146():
+def story_148():
     """the song below a live map in a picture of a size of its own"""
     os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("map_song = 1\r\n")
     live_map(13)

@@ -1,5 +1,6 @@
-/* strip.c - see strip.h. The letters are pictures made beforehand (letters.h), so nothing of the unit is asked for them.
- * A line with writing they lack is drawn by the unit, see words.h. */
+/* strip.c - see strip.h. The letters are pictures made beforehand (letters.h), so nothing of the unit is asked for them. The Japanese
+ * ones of the street and the song are in a file of their own, letters-ja.bin next to the program (tools/make-letters-ja.py), read at the
+ * first letter that letters.h lacks. A line with writing that neither has is drawn by the unit, see words.h. */
 #include "strip.h"
 #include "cluster.h"
 #include "letters.h"
@@ -14,6 +15,7 @@ static u32 (*dot)[STRIP_W] = turn_dot;                 /* the one that is writte
 static int high = STRIP_H, there, plays, turn_waits, song_waits;      /* waits: the unit has yet to draw a line of it */
 typedef struct { const letter *l; int n, high; const u8 *shade; int size, stands; } font;      /* the last two as in tools/make-letters.py */
 static const font far_font = { large, LARGE_N, LARGE_H, large_shade, 36, 32 }, road_font = { small, SMALL_N, SMALL_H, small_shade, 25, 24 };
+static font ja;                                        /* those of letters-ja.bin, for the street and the song; none until read, or if it is not there */
 
 static u32 mix(u32 a, u32 b, u32 k)                    /* k of 256 of b */
 {
@@ -31,13 +33,44 @@ static u32 next_code(const char **t)                   /* UTF-8. What is broken 
   *t = (const char *)p;
   return c;
 }
-static const letter *find(const font *f, u32 c)
+static const letter *in(const font *f, u32 c)
 {
   int a = 0, b = f->n;                                 /* they are in order */
   while (a < b) { int m = (a + b) / 2; if (f->l[m].code < c) a = m + 1; else b = m; }
-  return a < f->n && f->l[a].code == c ? f->l + a : c == '?' ? f->l : find(f, '?');
+  return a < f->n && f->l[a].code == c ? f->l + a : 0;
 }
-static int length(const font *f, const char *t) { int w = 0; while (*t) w += find(f, next_code(&t))->step; return w; }
+static void read_ja(void)                              /* once. "AAL1", height, count, the letters as in letters.h, the shades */
+{
+  static int tried;
+  wchar_t w[320];
+  DWORD n = 0;
+  if (tried) return;
+  tried = 1;
+  wsprintfW(w, L"%sletters-ja.bin", g_app);
+  u8 *p = (u8 *)ihu_read_file(w, &n);
+  if (!p) { LOG("[strip] no Japanese letters: letters-ja.bin cannot be read"); return; }
+  u32 count = n >= 8 ? (u32)(p[6] | p[7] << 8) : 0, high = n >= 8 ? (u32)(p[4] | p[5] << 8) : 0, room = 0;
+  int good = n >= 8 && p[0] == 'A' && p[1] == 'A' && p[2] == 'L' && p[3] == '1' && high == SMALL_H && count && n - 8 >= count * 8;
+  const letter *l = (const letter *)(p + 8);
+  if (good) room = n - 8 - count * 8;
+  for (u32 i = 0; good && i < count; i++)              /* in order, and every picture inside the file */
+    good = (!i || l[i].code > l[i - 1].code) && l[i].at <= room && (((u32)l[i].step + 2) * high + 1) / 2 <= room - l[i].at;
+  if (!good) { LOGE("[strip] letters-ja.bin is not as it should be (%u bytes), the Japanese letters stay question marks", (unsigned)n); ihu_free(p); return; }
+  ja.l = l; ja.n = (int)count; ja.high = (int)high; ja.shade = p + 8 + count * 8;
+  LOG("[strip] %u Japanese letters", count);
+}
+static const letter *find(const font *f, u32 c, const u8 **shade)      /* and where its picture is */
+{
+  const letter *l = in(f, c);
+  *shade = f->shade;
+  if (l) return l;
+  if (f == &road_font && c >= 0x80) {
+    read_ja();
+    if ((l = in(&ja, c))) { *shade = ja.shade; return l; }
+  }
+  return c == '?' ? f->l : find(f, '?', shade);
+}
+static int length(const font *f, const char *t) { const u8 *s; int w = 0; while (*t) w += find(f, next_code(&t), &s)->step; return w; }
 
 static void lay(int x, int y, u32 k, u32 ink)          /* k of 256 of the ink on this point */
 {
@@ -56,22 +89,23 @@ static void blot(const u8 *shade, int w, int h, int x, int y, u32 ink)     /* a 
 }
 static void print(const font *f, const char *t, int x, int y, int end, u32 ink)     /* what does not fit ends in three dots */
 {
-  const letter *dots = find(f, 0x2026);
+  const u8 *dots_shade, *shade;
+  const letter *dots = find(f, 0x2026, &dots_shade);
   int cut = x + length(f, t) > end;
   if (cut) end -= dots->step;
   while (*t) {
-    const letter *l = find(f, next_code(&t));
-    if (cut && x + l->step > end) { l = dots; t = ""; }
-    blot(f->shade + l->at, l->step + 2, f->high, x - 1, y, ink);
+    const letter *l = find(f, next_code(&t), &shade);
+    if (cut && x + l->step > end) { l = dots; shade = dots_shade; t = ""; }
+    blot(shade + l->at, l->step + 2, f->high, x - 1, y, ink);
     x += l->step;
   }
 }
 
-static int ours(const font *f, const char *t) { while (*t) { u32 c = next_code(&t); if (c >= 0xA0 && find(f, c)->code != c) return 0; } return 1; }
+static int ours(const font *f, const char *t) { const u8 *s; while (*t) { u32 c = next_code(&t); if (c >= 0xA0 && find(f, c, &s)->code != c) return 0; } return 1; }      /* with the Japanese ones, if they are there */
 static int room_for(const font *f, const char *t)      /* for writing of the unit's that is not drawn yet, rather too much: a sign of Chinese is as wide as it is high */
 {
   int w = 0;
-  while (*t) { u32 c = next_code(&t); const letter *l = find(f, c); w += l->code != c && c >= 0x1100 ? f->size : l->step; }
+  while (*t) { const u8 *s; u32 c = next_code(&t); const letter *l = find(f, c, &s); w += l->code != c && c >= 0x1100 ? f->size : l->step; }
   return w;
 }
 static int write_line(int line, const font *f, const char *t, int x, int y, int end, u32 ink, int keep)     /* 1: the unit has yet to draw it. Until then the line is empty, but for the same text at another width; keep: or what stood there */

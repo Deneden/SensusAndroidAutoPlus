@@ -17,6 +17,8 @@ typedef int BOOL;
 #define GetTickCount t_tick
 #define wsprintfW t_name
 #define ihu_file_exists t_exists
+#define ihu_read_file t_read
+#define ihu_free t_free
 HANDLE CreateFileW(const wchar_t *name, DWORD access, DWORD share, void *security, DWORD how, DWORD flags, HANDLE like);
 BOOL WriteFile(HANDLE h, const void *p, DWORD n, DWORD *put, void *later);
 BOOL FlushFileBuffers(HANDLE h);
@@ -25,3 +27,5 @@ BOOL DeleteFileW(const wchar_t *name);
 DWORD GetTickCount(void);
 int wsprintfW(wchar_t *to, const wchar_t *f, ...);
 BOOL ihu_file_exists(const wchar_t *name);
+void *ihu_read_file(const wchar_t *name, DWORD *size);
+void ihu_free(void *p);

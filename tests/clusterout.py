@@ -248,6 +248,25 @@ line("song-dusk", "title=Magic Order", "artist=Argy", "art=1", "light=2"); a = s
 ok("broken text does no harm there either", not line("song-odd", "title=\x01~\x7f" * 40, "artist=\x80")[3])
 ok("broken text does no harm", not line("line-odd", "sign=99", "distance=\x01", "road=~\x7f" * 60)[3])
 
+# ---- Japanese streets: letters-ja.bin (tools/make-letters-ja.py), read at the first letter that letters.h lacks ----
+JA = os.path.join(HERE, "assets", "letters-ja.bin")
+def ja(name, road, *knobs): return line(name, "sign=3", "distance=300 m", "road_hex=" + road.encode().hex(), *knobs)
+def same_line(a, b): a, b = shot(a), shot(b); return all(a(x, y) == b(x, y) for y in range(50, 134) for x in range(100, 540))
+ROUTE = "国道1号"                    # the number 1 national road
+ja("line-ja-none", ROUTE); line("line-ja-asked", "sign=3", "distance=300 m", "road=??1?")
+ok("without the file a Japanese street is question marks, as before", same_line("line-ja-none", "line-ja-asked"))
+c, wide, box, wrong, top = ja("line-ja", ROUTE, "ja=" + JA)
+ok("with it, it is written in its own letters, inside the line", not c and not wrong and wide == 1 and box == (100, 50, 539, 133) and not same_line("line-ja", "line-ja-none"), (c, wide, box, wrong))
+ja("line-ja-kana", "ひがしカタカナ", "ja=" + JA); ja("line-ja-kanji", "東京都渋谷区", "ja=" + JA)
+ok("each letter its own picture: kana and kanji differ", not same_line("line-ja-kana", "line-ja-kanji"))
+ja("line-ja-latin", "Molenstraat", "ja=" + JA)
+ok("a street of Latin letters is as before, file or not", same_line("line-ja-latin", "line-short"))
+c, wide, box, wrong, top = ja("line-ja-long", "首都高速3号渋谷線　池尻大橋方面　用賀方面", "ja=" + JA)
+ok("a long Japanese name stays inside it too", not c and not wrong and box == (100, 50, 539, 133), (c, box, wrong))
+bad_ja = os.path.join(OUT, "letters-ja-bad.bin"); open(bad_ja, "wb").write(open(JA, "rb").read()[:5000])
+code, calls, left, lines, got = run(plain, "pictures=2", "sign=3", "distance=300 m", "road_hex=" + ROUTE.encode().hex(), "ja=" + bad_ja)
+ok("a file cut short is refused, said in the log, and the letters stay question marks", not code and any("not as it should be" in l for l in lines), [l for l in lines if "strip" in l])
+
 # ---- a roundabout: the exit at its real angle, and the ring the right way round ----
 # The sign sits at output x 118..178 (centre ~148), y 62..122. The exit arrow reaches out past the ring (which ends 14 from the centre),
 # so the outer margins tell left from right. sign 13 = ROUND_LEFT (drive on the left, clockwise), 14 = ROUND_RIGHT.

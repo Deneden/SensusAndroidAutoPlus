@@ -6,6 +6,7 @@
 
 #ifndef QT
 #define QT                                             /* how a method is called: on ARM as any function. The test on a PC has its own */
+#define IN_CAR
 #endif
 typedef struct { u32 at[16]; } object;                 /* room for any of the classes below */
 typedef struct { u8 shade[2][WORDS_H][WORDS_W]; char of[2][170], text[170]; int size, stands, wide; volatile int state, last; } slot;     /* asked for by the one thread (state SOON), answered by the other */
@@ -21,10 +22,28 @@ static struct {
   QT void *(*painter)(void *, void *); QT void (*painter_end)(void *), (*set_font)(void *, const void *), (*set_pen)(void *, const void *), (*draw)(void *, int, int, const void *);
 } q;
 
+/* Not tried in a car when it was written, and a fault in the unit's Qt cannot be caught here: a mark is kept while the first line of a run is
+ * drawn (words.try). A run that ended there is not followed by another try, and the lines are question marks as they were before. */
+#ifdef IN_CAR
+static void mark(int on)
+{
+  wchar_t w[320];
+  wsprintfW(w, L"%swords.try", g_data);
+  if (!on) { DeleteFileW(w); return; }      /* no log_flush: this is the page's thread, which must not wait */
+  HANDLE f = CreateFileW(w, 0x40000000, 0, 0, 2, 0x80, 0);
+  if (f != (HANDLE)-1) CloseHandle(f);
+}
+static int held(void) { wchar_t w[320]; wsprintfW(w, L"%swords.try", g_data); return ihu_file_exists(w); }
+#else
+static void mark(int on) { (void)on; }
+static int held(void) { return 0; }
+#endif
+
 static int ready(void)
 {
   static int is;                                       /* 1: yes, -1: no */
   if (is) return is > 0;
+  if (held()) { is = -1; cannot = 1; LOGE("[words] the last run ended while the unit drew a line of writing: it is left alone, question marks as before (delete data\\words.try to try again)"); return 0; }
   HANDLE c = dll_load("Qt5Core.dll"), g = dll_load("Qt5Gui.dll");
   int all = c && g;
 #define GET(f, dll, name) do { *(void **)&q.f = all ? dll_function(dll, name) : 0; if (!q.f) all = 0; } while (0)
@@ -45,7 +64,9 @@ static int ready(void)
 static int paint(slot *s)
 {
   static object name, text, cut, image, font, measure, pen, painter;     /* one thread only */
+  static int proven;                                   /* a line has been drawn in this run */
   if (!ready()) return 0;
+  if (!proven) mark(1);
   q.image(&image, WORDS_W * LARGER, WORDS_H * LARGER, 6);               /* ARGB32_Premultiplied */
   q.fill(&image, 0);
   q.string(&name, "VolvoSansGlobal Medium", -1);       /* the unit's Qt gives it to every app; elsewhere Qt takes another */
@@ -64,6 +85,7 @@ static int paint(slot *s)
     s->shade[next][y][x] = (u8)(sum / (LARGER * LARGER));
   }
   q.measure_end(&measure); q.font_end(&font); q.string_end(&cut); q.string_end(&text); q.string_end(&name); q.image_end(&image);
+  if (!proven) { proven = 1; mark(0); LOG("[words] the unit's Qt draws writing that our letters lack"); }
   if (ok) { fmt(s->of[next], sizeof s->of[next], "%s", s->text); __sync_synchronize(); s->last = next; }
   return ok;
 }

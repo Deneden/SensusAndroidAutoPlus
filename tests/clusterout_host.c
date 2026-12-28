@@ -24,6 +24,14 @@ static const char *knob_text(const char *name)
   return "";
 }
 
+static const char *road(void)                          /* road=, or road_hex= for UTF-8, which a command line on Windows does not carry */
+{
+  static char t[400];
+  const char *h = knob_text("road_hex");
+  if (!*h) return knob_text("road");
+  for (size_t i = 0; i + 1 < sizeof t && h[0] && h[1]; i++, h += 2) { unsigned v = 0; sscanf(h, "%2x", &v); t[i] = (char)v; t[i + 1] = 0; }
+  return t;
+}
 static const u8 *test_picture(void)                    /* own=1: a white square in the middle of a sign of the car's own */
 {
   static u8 p[60 * 60];
@@ -44,6 +52,20 @@ void log_flush(void) { printf("log_flush\n"); }
 DWORD t_tick(void) { return now; }
 int t_name(wchar_t *to, const wchar_t *f, ...) { (void)f; wcscpy(to, L"data\\display.try"); return 16; }
 BOOL t_exists(const wchar_t *name) { (void)name; return file; }
+void *t_read(const wchar_t *name, DWORD *size)          /* only letters-ja.bin is read: the file the key ja= names */
+{
+  (void)name;
+  FILE *f = *knob_text("ja") ? fopen(knob_text("ja"), "rb") : 0;
+  if (!f) return 0;
+  fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+  void *p = malloc((size_t)n + 2);
+  if (fread(p, 1, (size_t)n, f) != (size_t)n) { free(p); p = 0; }
+  fclose(f);
+  printf("read %ld bytes\n", p ? n : -1L);
+  *size = (DWORD)n;
+  return p;
+}
+void t_free(void *p) { free(p); }
 HANDLE t_create(const wchar_t *name, DWORD a, DWORD s, void *sec, DWORD how, DWORD flags, HANDLE like)
 {
   (void)name; (void)a; (void)s; (void)sec; (void)how; (void)like;
@@ -145,6 +167,7 @@ void *dll_function(HANDLE dll, const char *name)
   return 0;
 }
 
+void words_beat(void);                                 /* words.c */
 int main(int argc, char **argv)
 {
   static int head[8];
@@ -170,7 +193,11 @@ int main(int argc, char **argv)
   if (knob("check", 0)) clusterout_check();
   if (knob("dare", 0)) clusterout_dare();
   printf("held %d\n", clusterout_held());
-  if (*knob_text("road") || *knob_text("lanes") || knob("sign", 0)) printf("strip %d\n", strip_set(knob("sign", 0), test_picture(), knob("angle", 0), knob_text("distance"), knob_text("road"), knob_text("lanes"), knob("clear", 20)));
+  if (*road() || *knob_text("lanes") || knob("sign", 0)) {
+    printf("strip %d\n", strip_set(knob("sign", 0), test_picture(), knob("angle", 0), knob_text("distance"), road(), knob_text("lanes"), knob("clear", 20)));
+    for (int i = 0; i < 4; i++) words_beat();          /* the page's thread: here no Qt is, so it says that it cannot, and the line is question marks */
+    strip_set(knob("sign", 0), test_picture(), knob("angle", 0), knob_text("distance"), road(), knob_text("lanes"), knob("clear", 20));
+  }
   if (*knob_text("title") || *knob_text("artist")) {
     static u32 art[SONG_ART * SONG_ART];
     for (int i = 0; i < SONG_ART * SONG_ART; i++) art[i] = 0xC04000 + (i & 127);
