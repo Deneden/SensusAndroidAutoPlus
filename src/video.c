@@ -46,6 +46,12 @@ static u32 slot_in, slot_out, slots_full;
 static u8 *picture[3];
 static u32 picture_room;
 static int pic_w, pic_h, newest = -1, showing = -1, is_fresh, picture_mode;
+/* Which rows of a picture are other than in the one before it: most of what a phone shows stands still, and giving a whole picture to OpenGL
+ * is the slowest step there is (seen in a car: more than 25 ms for two of five pictures of 944x1080). Every picture has a number; for the
+ * last eight the rows are kept, so that a screen that missed some still knows what to take. */
+static u32 seq_now, pic_seq[3], rows_from;             /* rows_from: no rows are known for this picture or older ones */
+static struct { u32 seq; int top, bottom; } rows_of[8];
+static u32 passed;                                     /* pictures that were not taken over, as a newer one waited already */
 static volatile int taking;                            /* the picture thread has a buffer of the decoder in its hands */
 
 void video_push(const u8 *p, u32 n, u32 ts, int config)
@@ -473,20 +479,42 @@ static void keep_from(const u8 *y, const u8 *uv, u32 row, void *(*copy)(void *, 
   }
   lock_in(&lk);
   for (to = 0; to == newest || to == showing; to++) ;
+  int before = newest, same = before >= 0 && pic_w == (int)w && pic_h == (int)h;
   lock_out(&lk);
   y += row * (u32)now.y + (u32)now.x; uv += row * (u32)(now.y / 2) + (u32)now.x;
   u8 *o = picture[to];
   for (u32 i = 0; i < h; i++, y += row, o += w) copy(o, y, w);
   for (u32 i = 0; i < h / 2; i++, uv += row, o += w) copy(o, uv, w);
+  int top = 0, bottom = (int)h;                        /* the rows that differ from the picture before: from the first to the last, in rows of brightness */
+  if (same) {
+    const u8 *a = picture[to], *b = picture[before], *ac = a + w * h, *bc = b + w * h;
+    u32 half = h / 2, t = 0, tc = 0, e = h, ec = half;
+    while (t < h && !memcmp(a + t * w, b + t * w, w)) t++;
+    while (tc < half && tc * 2 < t && !memcmp(ac + tc * w, bc + tc * w, w)) tc++;      /* the colours no further than where the brightness differs */
+    if (tc * 2 < t) t = tc * 2;
+    if (t < h) {
+      while (e > t && !memcmp(a + (e - 1) * w, b + (e - 1) * w, w)) e--;
+      while (ec > e / 2 && !memcmp(ac + (ec - 1) * w, bc + (ec - 1) * w, w)) ec--;
+      if (ec * 2 > e) e = ec * 2;
+      top = (int)t; bottom = (int)e;
+    } else if (tc < half) {                            /* only colours differ */
+      while (ec > tc && !memcmp(ac + (ec - 1) * w, bc + (ec - 1) * w, w)) ec--;
+      top = (int)(tc * 2); bottom = (int)(ec * 2);
+    } else top = bottom = 0;                           /* the same picture again */
+  }
   lock_in(&lk);
+  int follows = same && newest == before;              /* nobody has put the pictures aside meanwhile */
   pic_w = (int)w; pic_h = (int)h; newest = to; is_fresh = 1;
+  pic_seq[to] = ++seq_now;
+  rows_of[seq_now % 8].seq = seq_now; rows_of[seq_now % 8].top = follows ? top : 0; rows_of[seq_now % 8].bottom = follows ? bottom : (int)h;
+  if (!follows) rows_from = seq_now;
   lock_out(&lk);
   video_pictures++;
   t = GetTickCount() - t;
   if (t > most) most = t;
   sum += t;
   if (t > 15) slow++;
-  if (++count == 300) { LOGD("[video] taking a picture over: %u ms on average, %u at most, %u of 300 over 15 ms", sum / 300, most, slow); count = sum = most = slow = 0; }
+  if (++count == 300) { LOGD("[video] taking a picture over: %u ms on average, %u at most, %u of 300 over 15 ms; %u passed over for a newer one", sum / 300, most, slow, passed); count = sum = most = slow = 0; passed = 0; }
 }
 
 static void keep(const omx_buffer *b)
@@ -544,10 +572,12 @@ static DWORD taker(void *unused)
       lock_in(&lk);
       if (!picture_mode) { out_got = out_put; taking = 0; }
       else if (out_got != out_put) { b = out_full[out_got++ % 64]; d = dec; taking = b && d; }
+      int newer = picture_mode && out_got != out_put;   /* another has come out already: this one would only be shown late */
       lock_out(&lk);
       if (!b) break;
       if (!d) continue;
-      if (b->filled) {
+      if (b->filled && newer && ready_told) { passed++; video_pictures++; }
+      else if (b->filled) {
         if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x, brightness of its middle %u", b->filled, b->flags, b->data && port[1][14] * (u32)(now.h / 2) + (u32)now.w / 2 < b->filled ? b->data[b->offset + port[1][14] * (u32)(now.h / 2) + (u32)now.w / 2] : 0); }
         broken = 0;                                    /* it copes */
         keep(b);
@@ -574,6 +604,28 @@ const u8 *video_take(const u8 **uv, int *w, int *h, int *fresh)
   if (newest >= 0) { *fresh = is_fresh || showing != newest; is_fresh = 0; showing = newest; r = picture[newest]; *w = pic_w; *h = pic_h; *uv = r + pic_w * pic_h; }
   lock_out(&lk);
   return r;
+}
+
+/* for the drawing thread, after video_take: the number of the picture it was given, and which of its rows differ from the picture with the
+ * number `have`. 1: rows top to bottom - 1 (none if they are equal); 0: not known, take all of it */
+int video_rows(u32 have, u32 *is, int *top, int *bottom)
+{
+  int known = 0;
+  lock_in(&lk);
+  u32 n = showing >= 0 ? pic_seq[showing] : 0;
+  *is = n; *top = 0; *bottom = pic_h;
+  if (n && have == n) { *top = *bottom = 0; known = 1; }
+  else if (n && have && have < n && n - have < 8 && have >= rows_from) {
+    int t = pic_h, b = 0;
+    known = 1;
+    for (u32 s = have + 1; s <= n && known; s++) {
+      if (rows_of[s % 8].seq != s) known = 0;
+      else if (rows_of[s % 8].top < rows_of[s % 8].bottom) { if (rows_of[s % 8].top < t) t = rows_of[s % 8].top; if (rows_of[s % 8].bottom > b) b = rows_of[s % 8].bottom; }
+    }
+    if (known) { if (t < b) { *top = t; *bottom = b; } else *top = *bottom = 0; }
+  }
+  lock_out(&lk);
+  return known;
 }
 
 int video_brightest(int from, int to)
