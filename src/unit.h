@@ -120,6 +120,7 @@ void session_audio_focus(int state, int by_itself);
 void session_mic(const short *pcm, int samples);
 void session_driving(int restricted);
 void session_night(int night);
+void session_location(int lat_e7, int lon_e7);         /* where the car is, in degrees x 10^7 */
 void session_key(int code);                            /* down and up */
 int session_voice(void);                               /* see aa_voice */
 void session_touch_tick(void);                          /* now and then: fingers that went are told */

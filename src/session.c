@@ -10,6 +10,7 @@
 static aa *core;
 static lock lk, ui_lk;
 static ui_state ui;
+static int placed, place_lat, place_lon;               /* the last position the car told */
 static int restricted, at_night, on_screen, crop_x, crop_y, used_w, used_h, by_air;
 static int part = 10000, part_h, look;                 /* session_part; the lines shown; look: tell the log whether the phone took the new layout */
 static u32 stats_at, started_at, part_at;
@@ -341,6 +342,7 @@ void session_open(int wireless)
   map_low = song;
   aac_asked = c.aac = wireless && g_set.wifi_aac && !aac_refused;
   c.sound_ahead = wireless ? 16 : 0;
+  c.location = !old_unit();                            /* only seen on a 3.2 */
   plain_why = 0; got_to = 0; far_at = GetTickCount() - 1000;
   sound_way(wireless);
   put(c.bluetooth, sizeof c.bluetooth, g_set.bluetooth);
@@ -366,6 +368,7 @@ void session_open(int wireless)
   if (car_small_display()) aa_map(core, 0);            /* it may have become known since the offer was made */
   aa_driving(core, restricted ? AA_DRIVE_RESTRICTED : AA_DRIVE_FREE);
   aa_night(core, at_night);
+  if (placed) aa_location(core, place_lat, place_lon);
   aa_video_focus(core, on_screen);
   if (g_set.small_layout) aa_layout(core, used_h - part_h);
   part_at = started_at; look = part_h < used_h ? 2 : 0;
@@ -396,6 +399,7 @@ void session_audio_focus(int state, int by_itself) { if (state == AA_FOCUS_GAIN)
 void session_mic(const short *pcm, int samples) { if (!core) return; lock_in(&lk); aa_mic(core, pcm, samples); lock_out(&lk); }
 void session_driving(int r) { lock_in(&lk); restricted = r; if (core) aa_driving(core, r ? AA_DRIVE_RESTRICTED : AA_DRIVE_FREE); lock_out(&lk); }
 void session_night(int n) { lock_in(&lk); at_night = n; if (core) aa_night(core, n); lock_out(&lk); if (g_set.map == MAP_LIVE) plane_fade(); }      /* the live map dips through black on the change, so dusk does not flash the driver */
+void session_location(int lat, int lon) { lock_in(&lk); placed = 1; place_lat = lat; place_lon = lon; if (core) aa_location(core, lat, lon); lock_out(&lk); }
 void session_key(int code) { if (!core) return; lock_in(&lk); aa_key(core, code, 1); aa_key(core, code, 0); lock_out(&lk); }
 int session_voice(void) { if (!core) return 0; lock_in(&lk); int r = aa_voice(core); lock_out(&lk); return r; }
 void session_screen(int ours)

@@ -173,6 +173,33 @@ static void look_at_display(void)
   LOG("[car] the driver display is set to view %d, theme %d", v, t);
 }
 
+/* ---- where the car is: AbstractQVICIFLocationCallback. Its second entry gives longitude and latitude in thousandths of a second of arc, then the
+ * rest of the record (three shorts and eight bytes, whose meaning is not known) and the satellites. It is called about once a second. ---- */
+static int e7(int mas) { return mas / 9 * 25 + mas % 9 * 25 / 9; }      /* 3600000 to 10^7: fits in 32 bits all the way */
+static void place_gone(void *self) { (void)self; }
+static void place_told(void *self, int lon, int lat, u32 a, u32 b, u32 c, u32 d, const void *satellites, int count)
+{
+  static int told;
+  (void)self; (void)a; (void)b; (void)c; (void)d; (void)satellites; (void)count;
+  if ((!lon && !lat) || lon < -648000000 || lon > 648000000 || lat < -324000000 || lat > 324000000) return;
+  if (!told) { told = 1; LOG("[car] the first position has come"); }                /* never the position itself */
+  session_location(e7(lat), e7(lon));
+}
+static void *const place_calls[2] = { (void *)place_gone, (void *)place_told };
+static const void *const place_listener[1] = { place_calls };
+
+static void place_start(void)
+{
+  void *(*get)(void) = qvi("?GetInstance@QVICIFLocation@@SAPAV1@XZ");
+  void (*begin)(void *) = qvi("?Initialize@QVICIFLocation@@QAAXXZ");
+  unsigned char (*listen)(void *, const void *) = qvi("?SetOnEventCallback@QVICIFLocation@@QAA_NPAVAbstractQVICIFLocationCallback@@@Z");
+  unsigned char (*ask)(void *, int) = qvi("?RequestGNSSData@QVICIFLocation@@QBA_N_N@Z");
+  void *it = get && begin && listen && ask ? get() : 0;
+  int heard = 0, asked = 0;
+  if (it) { begin(it); heard = listen(it, place_listener) & 0xFF; if (heard) asked = ask(it, 1) & 0xFF; }
+  LOG("[car] the car's position is heard: %d, asked for: %d", heard, asked);
+}
+
 /* ---- */
 static DWORD car_thread(void *unused)
 {
@@ -191,6 +218,7 @@ static DWORD car_thread(void *unused)
   void *hu = info ? info() : 0;
   LOG("[car] the car's speed messages are heard: %d. Until one comes, the phone is told that the car stands", hu && listen ? listen(hu, hu_listener) & 0xFF : 0);
   const int display = !old_unit();
+  if (display) place_start();                          /* as the display: only on a 3.2 */
   for (u32 i = 0; ; i++) {
     int car = dark(), n = g_set.night ? g_set.night == 2 : car;      /* asked with a theme set by hand too: the log then tells what the car says */
     if (n != night) { night = n; LOG("[car] Android Auto is told: %s%s", n ? "night" : "day", g_set.night ? " (as set by hand)" : ""); session_night(n); }
