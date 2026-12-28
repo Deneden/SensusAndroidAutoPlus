@@ -190,6 +190,7 @@ public:
     case 14: g_set.full = v; break;
     case 16: if (v < 0 || v > 100) return; g_set.card_transparency = v; break;
     case 26: g_set.map_song = v != 0; break;      /* at the next connection the phone draws its map higher, see session_open */
+    case 27: g_set.song_alone = v != 0; session_map_again(); break;      /* at once: a whole picture is asked for, as the phone sends none of a map that stands still */
     case 17: if (v < 1 || v > 12) return; g_set.unacked = v; break;
     case 19: case 20: if (v < 0 || v > 3840) return; if (what == 19) g_set.live_w = v; else g_set.live_h = v; break;      /* the live map's picture in a size of one's own, as it is typed: used with both there and "Full" chosen */
     case 21: g_set.live_fill = v != 0; break;           /* a picture of a size of its own over all of the plane, or in its own shape. Not on the page: Full fills */
@@ -447,7 +448,7 @@ private:
     told_size = resolution();
     set("resolution", resolution()); set("fps", g_set.fps); set("size", g_set.size); set("dpi", g_set.dpi); set("dpiNormal", session_dpi_normal()); set("oldUnit", ihu30()); set("mapHeld", plane_held() || (old_unit() && clusterout_held())); set("night0", g_set.night); set("mic", g_set.mic); set("wireless", g_set.wireless); set("display", g_set.display); set("map", g_set.map); set("fullScreen", g_set.full); set("transparency", g_set.card_transparency); set("picturesAhead", g_set.unacked); set("mapArea", g_set.live_area); set("voiceSource", g_set.guidance_source); set("voiceVolume", g_set.voice_volume); set("turnPictures", g_set.turn_pictures); set("turnCard", g_set.map_card); set("oldUnit30", old_unit()); set("mapWidth", g_set.live_w); set("mapHeight", g_set.live_h);
     set("version", APP_VERSION);
-    set("mapSong", g_set.map_song);
+    set("mapSong", g_set.map_song); set("songAlone", g_set.song_alone);
   }
 
   void watch()

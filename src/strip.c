@@ -173,12 +173,15 @@ int strip_song(const char *title, const char *artist, const u32 *art, u32 number
   return 1;
 }
 
+static int alone;
+void strip_alone(int on) { alone = on; }
+
 void strip_row(int y, u32 *line, int from, int to)
 {
-  int below = plays && y >= SONG_Y;                    /* there the map ends */
+  int at = alone ? ALONE_Y : SONG_Y, below = alone || (plays && y >= SONG_Y);      /* there the map ends */
   if (below) for (int x = from; x < to; x++) line[x] = 0xFF000000u | DARK;
-  if (below ? y >= SONG_Y + SONG_H : !there || y < STRIP_Y || y >= STRIP_Y + STRIP_H) return;
-  const u32 *s = below ? song_dot[y - SONG_Y] : turn_dot[y - STRIP_Y];
+  if (below ? !plays || y < at || y >= at + SONG_H : !there || y < STRIP_Y || y >= STRIP_Y + STRIP_H) return;
+  const u32 *s = below ? song_dot[y - at] : turn_dot[y - STRIP_Y];
   for (int i = 0, x = STRIP_X; i < STRIP_W; i++, x++) {
     u32 a = s[i] >> 24;
     if (a && x >= from && x < to) line[x] = 0xFF000000u | mix(line[x] & 0xFFFFFF, s[i] & 0xFFFFFF, a + (a >> 7));

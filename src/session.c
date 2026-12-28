@@ -331,7 +331,10 @@ void session_open(int wireless)
     if (g_set.map_song) {
       int top = t_ours && c.map_edge_top < tight ? tight : c.map_edge_top, below = c.map_edge_y < under ? under : c.map_edge_y;
       song = top + below <= high * 3 / 4;
-      if (song) { c.map_edge_top = top; c.map_edge_y = below; card = tight; }
+      if (song) {
+        c.map_edge_top = top; c.map_edge_y = below; card = tight;
+        if (!g_set.live_area && g_set.live_edge_x < 0) c.map_edge_x = 96;      /* what the phone writes in the lower corners is now where the gauges are widest: with 80 the last letter of "Google Maps" was cut (on photographs of an IHU 3.0) */
+      }
       LOG("[session] music on the live map: %s, %d of %d rows covered above and %d below", song ? "below it" : "no room for the song", c.map_edge_top, high, c.map_edge_y);
     }
     if (t_ours) { if (c.map_edge_top < card) c.map_edge_top = card; c.protocol = 43; }      /* the lowest that leaves the card out. From 5.0 on other things change as well */

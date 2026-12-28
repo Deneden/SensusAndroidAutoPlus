@@ -1882,7 +1882,7 @@ def live_map(part):
             check("the picture on the big screen is asked for as before", dict(unpb(one(p.services[1][1], 4)))[1] == 2)
             song(); draw(500); check("a song is not shown on the map unless it is asked for", colours(Plane.frames[-1][1]))
             emit("command(int,int)", 26, 1); advance(300); check("music on the map: kept", "map_song = 1" in open(os.path.join(DATA, "settings.txt")).read() and props["mapSong"] == 1)
-            unplug(); advance(3000); p = connect(); check("the phone keeps to the part between the turn and the song", room()[0] == {1: 120, 2: 212, 3: 80, 4: 80}, room())
+            unplug(); advance(3000); p = connect(); check("the phone keeps to the part between the turn and the song", room()[0] == {1: 120, 2: 212, 3: 96, 4: 96}, room())
             begin(); draw(800); check("nothing plays: the whole map", colours(Plane.frames[-1][1]))
             b = io.BytesIO(); Image.new("RGB", (256, 256), (10, 200, 30)).save(b, "PNG"); p.message(10, 0x8003, pb((1, "One"), (2, "Band"), (3, "Album"), (4, b.getvalue()))); draw(1200)
             a = seen(Plane.frames[-1][1]); green = sum(a(x, y) == (10, 200, 30) for x in range(640) for y in range(274, 480))
@@ -1914,7 +1914,7 @@ def live_map(part):
             p.message(10, 0x8003, pb((1, "\u5357\u4eac"), (2, "Band"))); draw(1200); a = seen(Plane.frames[-1][1]); check("a title in Chinese is drawn by the unit, once", [t for t, h in Ink.drawn] == ["\u5357\u4eac"] and sum(min(a(x, y)) > 235 for x in range(100, 150) for y in range(290, 340)) > 400, Ink.drawn); return
         p = connect(); r = room()
         check("numbers from the file that leave no room for a song: they stay, and the map is whole", r == {1: 300, 2: 72, 3: 80, 4: 80} and shown()[0] == 0 and "no room for the song" in the_log(), r)
-        p = ask((18, 0)); r = room(); check("the car's own theme", r == {1: 120, 2: 212, 3: 80, 4: 80} and shown() == (10000, 291, 390), r)
+        p = ask((18, 0)); r = room(); check("the car's own theme, and the sides where the gauges are widest", r == {1: 120, 2: 212, 3: 96, 4: 96} and shown() == (10000, 291, 390), r)
         wrong = 0
         for k in range(3):                                   # at other moments of the thread that makes the covers ready, which looks every 200 ms
             shown(); advance(70 * k); p.message(10, 0x8003, pb((1, "Two"), (2, "Band"))); n = len(Plane.frames); p.data(11, 0, frames[state["i"] % len(frames)]); state["i"] += 1; state["sent"] += 1
@@ -1922,8 +1922,24 @@ def live_map(part):
         check("the next song, in the very next picture: not with the cover of the last one", not wrong, wrong)
         p = ask((18, 1)); r = room(); check("a larger opening", r == {1: 120, 2: 212, 3: 40, 4: 40} and shown() == (10000, 291, 390), r)
         p = ask((18, 2)); r = room(); check("Full: the sides are free, the song has its room", {1: 120, 2: 212}.items() <= r.items() and not r.get(3) and shown() == (10000, 291, 390), r)
-        p = ask((25, 1), (18, 0)); r = room(); check("the phone's own card with the turn: it has the whole room above the song", r == {1: 44, 2: 212, 3: 80, 4: 80} and shown()[0] == 10000, r)
+        p = ask((25, 1), (18, 0)); r = room(); check("the phone's own card with the turn: it has the whole room above the song", r == {1: 44, 2: 212, 3: 96, 4: 96} and shown()[0] == 10000, r)
         check("frames ahead is not touched by any of it", props["picturesAhead"] == 4 and "Band" not in the_log(), props["picturesAhead"]); return
+    if part == 14:                                       # the song alone, without the map
+        kept = lambda: open(os.path.join(DATA, "settings.txt")).read()
+        def green(): a = seen(Plane.frames[-1][1]); return [y for y in range(480) for x in range(100, 200) if a(x, y) == (10, 200, 30)]
+        def bare(rows): a = seen(Plane.frames[-1][1]); return all(max(a(x, y)) < 40 for y in rows for x in range(0, 640, 5))
+        [emit("command(int,int)", n, v) for n, v in ((26, 1), (27, 1), (12, 3))]; advance(300)
+        check("music without the map: kept, and the page is told", "song_alone = 1" in kept() and props["songAlone"] == 1 and props["mapSong"] == 1 and props["map"] == 3)
+        p = connect(); begin(); draw(800); check("nothing plays yet: dark, and no map", mine() and bare(range(0, 480, 4)))
+        b = io.BytesIO(); Image.new("RGB", (256, 256), (10, 200, 30)).save(b, "PNG"); p.message(10, 0x8003, pb((1, "One"), (2, "Band"), (4, b.getvalue()))); draw(1200); g = green()
+        check("the song with its cover in the middle, on dark", len(g) == 10000 and (min(g), max(g)) == (177, 276) and bare(list(range(0, 160, 4)) + list(range(296, 480, 4))), (len(g), g[:1], g[-1:]))
+        a = seen(Plane.frames[-1][1]); check("and its name", sum(min(a(x, y)) > 235 for x in range(208, 540) for y in range(165, 290)) > 60)
+        p.message(9, 0x8003, pb((1, 1))); p.message(9, 0x8004, pb((1, "\u00d6stergatan"), (2, 1), (3, 4))); p.message(9, 0x8005, pb((1, 350))); draw(700); check("no turn over it: that belongs to the map", bare(range(0, 160, 4)) and "shown by us" not in the_log())
+        n = len([1 for c, _, k, m in p.got if (c, k) == (11, 0x8008)]); emit("command(int,int)", 27, 0); advance(100); check("a whole picture is asked for, as the phone sends none of a map that stands still", [m[0] for c, _, k, m in p.got if (c, k) == (11, 0x8008)][n:] == [(1, 2), (1, 1)]); draw(700); a = seen(Plane.frames[-1][1]); g = green()
+        check("the map switched on: at once, with the turn above and the song below", near(a(120, 40), (250, 20, 40)) and (min(g), max(g)) == (291, 390) and sum(min(a(x, y)) > 235 for x in range(190, 530) for y in range(50, 134)) > 60, (a(120, 40), g[:1], g[-1:]))
+        emit("command(int,int)", 27, 1); draw(700); g = green(); check("and off again: the song alone", bare(range(0, 160, 4)) and g and min(g) == 177)
+        emit("command(int,int)", 12, 0); advance(1500); check("both off: the driver display is given back to the car", not mine() and props["map"] == 0)
+        emit("command(int,int)", 27, 0); emit("command(int,int)", 26, 0); emit("command(int,int)", 12, 3); p = connect() if not Usb.connected else p; check("no title in the log", "Band" not in the_log()); return
     if part == 10:
         dim_head, dim = pieces("map-dim.h264"); one_of = lambda h, f: (begin(h), p.data(11, 0, f), state.update(sent=state["sent"] + 1), advance(600))
         emit("command(int,int)", 12, 3); p = connect(); one_of(dim_head, dim[0]); check("a faint picture, 20 of 1500 points lit: the live map does not open for it", not Plane.frames and not Plane.calls)
@@ -2386,6 +2402,12 @@ def story_146():
     """the song below a live map in a picture of a size of its own"""
     os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("map_song = 1\r\n")
     live_map(13)
+
+
+def story_148():
+    """the song alone on the driver display, without the live map"""
+    os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("driver_display_map = 0\r\n")
+    live_map(14)
 
 
 def story_143():
