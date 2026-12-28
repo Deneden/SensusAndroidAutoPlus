@@ -429,6 +429,7 @@ Item {
                 Text { width: parent.width; wrapMode: Text.WordWrap; color: plane.soft; font.pixelSize: 25
                        text: plane.asking === 1 ? "Higher is larger. Normal is " + plane.dpiNormal + "."
                            : plane.asking === 3 ? "Don't expect good performance with maps on the driver display."
+                           : plane.songRoom && !plane.mapSong && plane.map === 3 ? "The map fills the display after that. Music stops for a few seconds."      // until then the phone keeps the song's place free
                            : "The change shows after that. Music stops for a few seconds." }
                 Row {
                     visible: plane.asking === 1; spacing: 12
