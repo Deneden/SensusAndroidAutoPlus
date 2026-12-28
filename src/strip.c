@@ -184,6 +184,7 @@ int strip_set(int sign, const u8 *picture, int angle, const char *distance, cons
   return 1;
 }
 
+static u32 look;                                       /* counts how often what strip_solid speaks of has changed */
 static int light;
 void strip_light(int on) { if (light != on) song_waits = 1; light = on; }      /* written anew in the other colours */
 
@@ -193,7 +194,7 @@ int strip_song(const char *title, const char *artist, const u32 *art, u32 number
   static u32 was;
   if (!art) number = 0;
   if (!song_waits && number == was && str_eq(t, title) && str_eq(a, artist)) return plays;
-  was = number;
+  was = number; look++;
   fmt(t, sizeof t, "%s", title); fmt(a, sizeof a, "%s", artist);
   plays = t[0] || a[0];
   song_waits = 0;
@@ -211,11 +212,13 @@ int strip_song(const char *title, const char *artist, const u32 *art, u32 number
 }
 
 static int alone;
-void strip_alone(int on) { alone = on; }
+void strip_alone(int on) { if (alone != on) look++; alone = on; }
+int strip_solid(int y) { return alone || (plays && y >= SONG_Y); }
+u32 strip_look(void) { return look + 1; }                /* never 0 */
 
 void strip_row(int y, u32 *line, int from, int to)
 {
-  int at = alone ? ALONE_Y : SONG_Y, below = alone || (plays && y >= SONG_Y);      /* there the map ends */
+  int at = alone ? ALONE_Y : SONG_Y, below = strip_solid(y);      /* there the map ends */
   if (below) for (int x = from; x < to; x++) line[x] = 0xFF000000u | (light ? PAPER : DARK);
   if (below ? !plays || y < at || y >= at + SONG_H : !there || y < STRIP_Y || y >= STRIP_Y + STRIP_H) return;
   const u32 *s = below ? song_dot[y - at] : turn_dot[y - STRIP_Y];

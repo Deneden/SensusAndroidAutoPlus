@@ -56,7 +56,7 @@ static void *piece[2];
 static u8 *mem[2];
 static u32 *copy[2];                                   /* what is in mem, in memory that is quick to read. 0: there was none left, all is written every time */
 static int filled[2];                                  /* copy says what is there */
-static struct { u32 n, waited, put; } cost;            /* since the last line in the log: pictures, ms before the buffer was free, groups of 16 points written */
+static struct { u32 n, waited, put;  u32 left; } cost;            /* since the last line in the log: pictures, ms before the buffer was free, groups of 16 points written */
 static u32 phys[2], cars[2];                           /* ours, and the car's */
 static volatile int ours;                              /* the display may be reading our memory */
 static volatile int changing;                          /* between the last look at `stop` and the end of the write */
@@ -454,7 +454,12 @@ static void paint(int k, const cluster_picture *p, int turn)       /* the W x H 
     u32 e = GetTickCount() - fade_start; int half = FADE / 2;
     if (e >= FADE) fade_start = 0; else { int d = (int)e - half; dim = (d < 0 ? -d : d) * 256 / half; }
   }
+  static u32 look_in[2];                               /* how our own rows look in each buffer; 0: not known */
+  u32 look = turn && dim == 256 ? strip_look() : 0;
+  int still = look && was && filled[k] && look_in[k] == look;
   for (int r = 0; r < H; r++, to += W * 4) {
+    int anyway = (r + frames / 2) % ANYWAY == 0;
+    if (still && !anyway && strip_solid(r)) { was += W; cost.left++; continue; }      /* the song: there already, so its rows need not be converted, painted over and compared each time */
     if (!sized) {
       int c = (top + r) / 2 * p->uv_row + left / 2;
       row_to_bgra(line, p->y + (top + r) * p->y_row + left, p->u + c, p->v + c, W);
@@ -467,7 +472,7 @@ static void paint(int k, const cluster_picture *p, int turn)       /* the W x H 
     }
     if (turn) strip_row(r, line, 0, W);
     if (dim < 256) for (int i = 0; i < W; i++) { u32 x = line[i]; line[i] = 0xFF000000u | ((x & 0xFF) * dim >> 8) | ((((x >> 8) & 0xFF) * dim >> 8) << 8) | ((((x >> 16) & 0xFF) * dim >> 8) << 16); }
-    u64 other = dim < 256 || !was || !filled[k] || (r + frames / 2) % ANYWAY == 0 ? ~0ull : row_differs(was, line, W);
+    u64 other = dim < 256 || !was || !filled[k] || anyway ? ~0ull : row_differs(was, line, W);
     for (int g = 0; g < GROUPS; g++) {
       int from = g;
       while (g < GROUPS && other >> g & 1) g++;
@@ -478,7 +483,7 @@ static void paint(int k, const cluster_picture *p, int turn)       /* the W x H 
     }
     if (was) was += W;
   }
-  filled[k] = was != 0;
+  filled[k] = was != 0; look_in[k] = look;
 }
 
 static int give_up(const char *why, u32 a, u32 b)
@@ -541,7 +546,7 @@ int plane_draw(const cluster_picture *p, int turn)     /* 0: it does not work, n
   if (!frames++) LOG("[plane] the first frame is given, after %u ms", t);
   if (frames == 30) mark(0);
   if (frames % 900 == 30) {
-    LOG("[plane] %u frames, taken back %u times, the slowest took %u ms; %u of 100 points written, %u ms waited for each", frames, taken, slowest, cost.put / (cost.n * (GROUPS * H / 100)), cost.waited / cost.n);
+    LOG("[plane] %u frames, taken back %u times, the slowest took %u ms; %u of 100 points written, %u ms waited for each; %u of 100 rows left as they were", frames, taken, slowest, cost.put / (cost.n * (GROUPS * H / 100)), cost.waited / cost.n, cost.left / (cost.n * H / 100));
     memset(&cost, 0, sizeof cost);
   }
   return 1;
