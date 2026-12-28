@@ -457,7 +457,8 @@ static volatile u32 dec_in, dec_out;                   /* the graph thread's; th
 static struct { u32 n, sum[4], most[4], moves, came, came_most, came_late, shown, shown_most, shown_late, shown_close, paused, left; } pace;
 static when last_when;
 static u32 last_shown;
-static void pace_anew(void) { dec_in = dec_out = 0; memset(&pace, 0, sizeof pace); last_when.known = 0; }      /* nothing is inside the filters */
+static volatile int pace_lost;
+static void pace_anew(void) { pace_lost = 0; dec_in = dec_out = 0; memset(&pace, 0, sizeof pace); last_when.known = 0; }      /* nothing is inside the filters */
 static void pace_in(const when *w) { when *to = &in_dec[dec_in % INSIDE]; *to = *w; to->fed = GetTickCount(); FENCE(); dec_in++; }
 static void pace_say(void)
 {
@@ -503,7 +504,7 @@ static hr give_on(void *sample)
   u8 *d = 0;
   if (!sample) return E_PTR;
   I.decoded++;
-  when w; int known = dec_out != dec_in; u32 out = GetTickCount();
+  when w; int known = !pace_lost && dec_out != dec_in; u32 out = GetTickCount();
   if (known) { FENCE(); w = in_dec[dec_out % INSIDE]; dec_out++; }
   if (!I.bytes) { I.bytes = (u32)M(sample, 11)(sample); LOG("[graph] the first picture has come out of the decoder: it holds %u bytes", I.bytes); }
   if (!gate) return 0;
@@ -849,7 +850,7 @@ static DWORD run(void *unused)
     x->first = (u8)fresh; fresh = 0;
     if (!x->more) pace_in(&x->w);                      /* it may come out before the call is over */
     enter(); hr r = M(G.dmem, 6, void *)(G.dmem, x); leave();
-    if (r && !x->more && dec_in != dec_out) dec_in--;  /* refused: none will come out for it */
+    if (r) pace_lost = 1;                              /* one less may come out: which is which is not known any more, until the filters start anew */
     drop(x); I.fed++;
     if (r) bad++; else bad = 0;
     if (r && bad == 1) LOGE("[graph] the decoder refuses a picture: %x", (unsigned)r);

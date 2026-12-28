@@ -10,7 +10,7 @@ finger where the picture is, music, back to the tile and to full screen again, a
 the [live map](#the-driver-display) on the driver display at the same time, also with the app closed to its tile. The app was a media app there (`Category = 1`, as in every build from 2.4.0-beta on), and so
 in the car's media place. The longest look at the log was three minutes with a phone: 4849 pictures came and 4848 were drawn. **Not seen in a car:** the same code on top of 1.12.0, a long drive, the reversing camera with this app, a call, and Wi-Fi.
 The small view does not show Android Auto on a 3.0 yet, but the page: the unit's video plane has only been tried in full screen. `portrait`, `fps` and `resolution` do
-nothing there. What a 3.1 has inside is not known.
+nothing there, so Resolution and FPS are not on its settings page. How even the pictures are, and how long a finger waits for its answer, is in the log under `[pace]`. What a 3.1 has inside is not known.
 
 The app does without the leave that the car's own program asks the car for before it decodes. Instead it opens nothing while the display says that a picture of the
 car's is up, while the car's decoder is at work, or after a program has ended with the decoder open. If the filters do not join, everything is let go, it is tried
