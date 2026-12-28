@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs build/pkg/AAProdigy.exe, the very file for the unit, in an ARM emulator, with the stand-in phone (phone.py) on its cable.
 
-  python tests/emulate.py <1..40, 101..119> [-v]     one of the stories below; tests/run.py runs them all at once
+  python tests/emulate.py <1..46, 101..120, 132..149> [-v]     one of the stories below; tests/run.py runs them all at once
   on the processor of an IHU 3.0; with CPU=A15 in the environment on that of a 3.2
   needs: pip install unicorn
 
@@ -740,8 +740,13 @@ def on_call(_uc, at, _size, _):
     elif n.startswith("?RequestSetMuteStatus"): Car.log.append(("mute", arg(1))); r = 1
     elif n.startswith("?ReportStoppedOut"): Car.log.append(("stopped",)); r = 1
     elif n.startswith("?GetNightMode"): r = Car.night
-    elif n.startswith("?Initialize@QVICIFCarSignal"): Car.signals = True
-    elif n.startswith("?GetInfo@QVICIFCarSignal"): uc.mem_write(arg(1), struct.pack("<10I", Car.signal if Car.signals else 0, 0, 0, 4, 2, 2, 0, 0, 0, 0)); r = arg(1)      # 0x28 bytes, as the unit's own: 0 not known, 1 day, 2 night first
+    elif n == "?Initialize@QVICIFCarSignal@@QAAXXZ":
+        assert arg(0) == 0x7000F100 and not Car.signals
+        Car.signals = True
+    elif n == "?GetInfo@QVICIFCarSignal@@QBA?AUQVICIF_CarSignal_Info@@XZ":
+        assert arg(0) == 0x7000F100 and Car.signals
+        r = arg(1)
+        uc.mem_write(r, struct.pack("<10I", Car.signal, 0, 0, 4, 2, 2, 0, 0, 0, 0))
     elif n.startswith("?GetCombinedInstrument"): r = Plane.kind
     elif n.startswith("?GetDriverDisplayBackGround"): r = Car.view
     elif n.startswith("?GetDriverDisplaySkin"): r = Car.theme
@@ -2416,6 +2421,45 @@ def story_143():
 def story_40():
     """the live map keeps up: every picture of thirty a second, a backlog, a damaged picture"""
     live_map(9)
+
+
+def story_45():
+    """Maps follows the car even if the stored preference never changes."""
+    def nights():
+        return [one(unpb(one(m, 10)), 1) for c, _, k, m in p.got if (c, k) == (3, 0x8003) and one(m, 10) is not None]
+
+    Car.night = 1
+    start(); place(4); advance(2500)
+    p = new_phone(); plug(p); check("connected", session(p))
+    check("stored night until the first signal", nights() == [1], nights())
+    Car.signal = 1; advance(2300)
+    check("daylight overrides stored night", nights() == [1, 0], nights())
+    Car.night = 0; advance(2300)
+    Car.signal = 2; advance(2300)
+    check("tunnel despite stored day", nights() == [1, 0, 1], nights())
+    Car.signal = 0; advance(2300)
+    check("no flash of daylight on an unknown reading", nights() == [1, 0, 1], nights())
+    Car.signal = 1; advance(2300)
+    check("out of the tunnel", nights() == [1, 0, 1, 0], nights())
+    check("the log distinguishes live night from stored day", "[car] night (signal 2, stored 0), mode 0" in the_log())
+    emit("command(int,int)", 6, 2); advance(2300)
+    check("forced dark in daylight", nights()[-1] == 1)
+    emit("command(int,int)", 6, 1); Car.signal = 2; advance(2300)
+    check("forced light after dark", nights()[-1] == 0)
+    emit("command(int,int)", 6, 0); advance(4500)
+    check("automatic resumes without duplicate events", nights() == [1, 0, 1, 0, 1, 0, 1], nights())
+    unplug(); advance(3000)
+    p = new_phone(); plug(p); check("connected again", session(p))
+    check("night on the first event after reconnect", nights() == [1], nights())
+
+
+def story_46():
+    """Without GetInfo the stored value still drives the night sensor."""
+    missing.add("?GetInfo@QVICIFCarSignal@@QBA?AUQVICIF_CarSignal_Info@@XZ")
+    start(); place(4); advance(2500)
+    p = new_phone(); plug(p); check("connected", session(p))
+    Car.night = 1; advance(2500)
+    check("stored night with no live interface", not Car.signals and one(unpb(one(p.last(3, 0x8003), 10)), 1) == 1)
 
 
 started = time.time()
