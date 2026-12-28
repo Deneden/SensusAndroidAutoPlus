@@ -79,6 +79,8 @@ static hr query(thing *o, const guid *g, void **out)
   t->refs++;
   return 0;
 }
+/* Held: the decoder answers at once and gives its pictures later, as the unit's does; slot() is then the renderer's 33 ms, in which it takes one. */
+static int held_on, taken_n; static volatile int held; static u32 taken_no[1000], next_no, out_no;
 static hr decode(void *sample)
 {
   u8 *d = 0; int n = M(sample, 11)(sample), key = !M(sample, 7)(sample);
@@ -88,6 +90,7 @@ static hr decode(void *sample)
   if (!W.got && (!key || (d[4] & 31) != 7)) W.order_bad++;     /* the first one must be whole, with the stream's settings in front */
   W.got++;
   if (W.runs[0] != 2 || W.runs[1] != 2) { W.order_bad++; return 0; }
+  if (held_on) { next_no++; __atomic_add_fetch(&held, 1, __ATOMIC_SEQ_CST); return 0; }
   word = picture_address;
   of(OUT_SAMPLE)->at = (int)&word;
   hr r = M(W.relay_mem, 6, void *)(W.relay_mem, of(OUT_SAMPLE));
@@ -136,6 +139,7 @@ static int method(thing *o, int i, int a, int b, int c, int d)
   case REN_MEM * 100 + 6: {
     u8 *p = 0; M((void *)a, 3, u8 **)((void *)a, &p);
     if (the_mode != 12 || W.runs[1] != 2) W.order_bad++;         /* never a picture while the plane is not ours */
+    if (held_on && taken_n < 1000) taken_no[taken_n++] = out_no;
     W.address = *(u32 *)p; W.last++; return 0; }
   case OUT_SAMPLE * 100 + 3: *(void **)a = (void *)o->at; return 0;
   case OUT_SAMPLE * 100 + 11: return 4;
@@ -243,6 +247,61 @@ static void car_says(void)
   the_mode = 2; graph30_close();
 }
 
+static void slot(void)                                 /* what is skipped costs the renderer no time: the next one is there in the same slot */
+{
+  static u32 word;
+  for (u32 n = W.last; held && W.last == n; ) {
+    __atomic_add_fetch(&held, -1, __ATOMIC_SEQ_CST); out_no++;
+    word = picture_address; of(OUT_SAMPLE)->at = (int)&word;
+    if (M(W.relay_mem, 6, void *)(W.relay_mem, of(OUT_SAMPLE)) || word != picture_address) W.order_bad++;
+  }
+}
+static u32 made_at;
+static void more(int n) { while (n--) { int h = (int)next_no + 1; made_at += 33; picture_of(made_at, 0); for (int t = 0; t < 1000 && (int)next_no != h; t++) Sleep(1); } }
+static void held_start(int backlog)
+{
+  fresh(); file_there = 0; the_mode = 2; held_on = 1; held = 0; taken_n = 0; next_no = out_no = 0; told_pace[0] = 0;
+  graph30_open(1280, 720, 320, 640, 748, 856); graph30_give(stream, (u32)settings_of(1280, 720)); graph30_place(10, 56, 748, 856); picture(1);
+  for (int t = 0; t < 2000 && next_no != 1; t++) Sleep(1);
+  more(backlog);
+}
+static u32 skipped(int from, u32 *close, u32 *row)     /* how many are missing, the fewest pictures from one gap to the next, the most in a row */
+{
+  u32 n = 0, last = 0; *close = 999; *row = 0;
+  for (int i = from ? from : 1; i < taken_n; i++) { u32 k = taken_no[i] - taken_no[i - 1] - 1; if (!k) continue; n += k; if (k > *row) *row = k; if (last && taken_no[i] - last < *close) *close = taken_no[i] - last; last = taken_no[i]; }
+  return n;
+}
+static void standing(void)
+{
+  u32 close, row, n; int from;
+  held_start(7);
+  for (int i = 0; i < 3; i++) { slot(); more(1); }
+  check("seven wait when the filters start: the first three are shown all the same", taken_n == 3 && taken_no[0] == 1 && taken_no[1] == 2 && taken_no[2] == 3);
+  for (int i = 0; i < 60; i++) { slot(); more(1); }
+  n = skipped(0, &close, &row);
+  check("a queue that stands is worked off while the phone sends without a pause: two seconds later at most two are there when one is taken", held <= 2);
+  check("one at a time, never two in a row nor two within eight, and every slot has its picture", n == 6 && row == 1 && close >= 8 && taken_n == 63);
+  from = taken_n; for (int i = 0; i < 100; i++) { slot(); more(1); }
+  check("and then none is skipped any more", !skipped(from, &close, &row) && taken_n == from + 100);
+  from = taken_n; for (int i = 0; i < 60; i++) { slot(); if (i & 1) more(2); }
+  check("nor when they come unevenly, none and then two", !skipped(from, &close, &row));
+  more(5); while (held) slot();
+  check("when the phone pauses, its last picture is shown", taken_no[taken_n - 1] == next_no);
+  { u32 paused = 9, left = 0; const char *c; for (int i = 0; i < 300 && !told_pace[0]; i++) { more(1); slot(); }
+    if ((c = strstr(told_pace, "phone itself paused "))) sscanf(c, "phone itself paused %u", &paused); if ((c = strstr(told_pace, "not shown "))) sscanf(c, "not shown %u", &left);
+    check("the log counts what was skipped, and does not take it for a pause of the phone's", paused == 0 && left >= 6); if (paused || left < 6) printf("      %s\n", told_pace); }
+
+  pace_lost = 1; from = taken_n; more(7); for (int i = 0; i < 60; i++) { slot(); more(1); }
+  check("while it is not known what is inside, nothing is skipped for it", !skipped(from, &close, &row));
+  while (held) slot();
+  Sleep(1200); check("after a pause nothing is inside: it is known again", !pace_lost && dec_in == dec_out);
+  dec_in += 3; from = taken_n; for (int i = 0; i < 400; i++) { more(1); slot(); }        /* three that the decoder took and never gives */
+  n = skipped(from, &close, &row);
+  check("a count that is wrong does not cost pictures for good", n <= 24 && pace_lost && !skipped(taken_n - 100, &close, &row));
+  Sleep(1200); check("and is put right in the next pause", !pace_lost && dec_in == dec_out);
+  check("the renderer never got a picture of anybody else's, nor the decoder its own changed", !W.order_bad);
+  held_on = 0; graph30_close();
+}
 int main(void)
 {
   int n;
@@ -346,6 +405,7 @@ int main(void)
   graph30_close(); CloseHandle(W.events); W.events = 0;
 
   car_says();
+  standing();
 
   /* 5: a filter that never answers */
   fresh(); W.hang = REN;

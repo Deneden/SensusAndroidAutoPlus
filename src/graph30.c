@@ -458,8 +458,37 @@ static struct { u32 n, sum[4], most[4], moves, came, came_most, came_late, shown
 static when last_when;
 static u32 last_shown;
 static volatile int pace_lost;
-static void pace_anew(void) { pace_lost = 0; dec_in = dec_out = 0; memset(&pace, 0, sizeof pace); last_when.known = 0; }      /* nothing is inside the filters */
+/* What waits behind a picture that has come out of the decoder. The renderer takes one in 33 ms and the phone makes one in 33 ms, so a queue that
+ * has once arisen never goes away by itself (seen in a car: five to seven inside the decoder for as long as the car was driven, 200 to 330 ms).
+ * So one that is DECODED, which no other needs any more, is passed over now and then until at most BEHIND wait. The renderer takes the next
+ * one in the same 33 ms: the picture does not stop. Never two within APART, none of the FIRST, never the newest one. */
+enum { BEHIND = 1, APART = 8, FIRST = 3, VAIN = 24 };
+static struct { u32 taken, apart, vain; } line;        /* since the filters started; since the last one passed over; passed over since the queue was last short */
+static int passed_over(int known)                      /* the decoder's thread; this picture is counted out already */
+{
+  int late = whole > 3;                                /* far behind, whatever is inside */
+  line.apart++;
+  if (line.taken < FIRST) return 0;
+  if (known) {
+    u32 behind = dec_in - dec_out + whole;
+    if (behind <= BEHIND) line.vain = 0;
+    else if (!late && line.apart >= APART) {
+      if (line.vain++ < VAIN) late = 1;
+      else { pace_lost = 1; LOG("[pace] %u passed over and still %u seem to wait: the count is not believed until the next pause", VAIN, behind); }
+    }
+  }
+  if (late) line.apart = 0;
+  return late;
+}
+static void pace_anew(void) { pace_lost = 0; dec_in = dec_out = 0; memset(&line, 0, sizeof line); memset(&pace, 0, sizeof pace); last_when.known = 0; }      /* nothing is inside the filters */
 static void pace_in(const when *w) { when *to = &in_dec[dec_in % INSIDE]; *to = *w; to->fed = GetTickCount(); FENCE(); dec_in++; }
+static void pace_idle(void)                            /* the graph thread, with nothing to give: half a second without one going in or coming out, and none is inside */
+{
+  static u32 in, out, since;
+  u32 t = GetTickCount();
+  if (in != I.fed || out != I.decoded || inside || !since) { in = I.fed; out = I.decoded; since = t ? t : 1; return; }
+  if (t - since >= 500 && (pace_lost || dec_in != dec_out)) { dec_out = dec_in; line.vain = 0; FENCE(); pace_lost = 0; }
+}
 static void pace_say(void)
 {
   u32 n = pace.n, m = pace.moves ? pace.moves : 1;
@@ -509,11 +538,16 @@ static hr give_on(void *sample)
   if (!I.bytes) { I.bytes = (u32)M(sample, 11)(sample); LOG("[graph] the first picture has come out of the decoder: it holds %u bytes", I.bytes); }
   if (!gate) return 0;
   if (moved && (I.bytes != 4 || M(sample, 3, u8 **)(sample, &d) < 0 || !d || ((u32)d & 3))) { fail("the decoder's picture is not an address", 0); return 0; }
-  if (whole > 3) { pace.left++; return 0; }                          /* far behind: only the newest pictures are worth drawing */
+  if (passed_over(known)) {
+    pace.left++;
+    if (known && w.known && last_when.known && w.stamp - last_when.stamp <= ONE_MOVE) { last_when.stamp = w.stamp; last_when.came = w.came; }     /* not a pause of the phone's */
+    return 0;
+  }
   if (moved) *(u32 *)d += (u32)P.from;
   hr r = M(mid.to_mem, 6, void *)(mid.to_mem, sample);
   if (moved) *(u32 *)d -= (u32)P.from;
   if (!r && known) pace_out(&w, out, GetTickCount());
+  if (!r) line.taken++;
   if (!r) { if (!I.drawn++) LOG("[graph] the renderer has taken the first picture"); I.fails = 0; if (gate && state == G30_READY) state = G30_PICTURE; }
   else { if (!I.fails) LOGE("[graph] the renderer refuses a picture: %x, %u ms after it was put up for time %u, the mode is %d", (unsigned)r, GetTickCount() - up_at, shows, plane_mode()); if (ADD(I.fails, 1) >= 30) fail("the renderer does not take the pictures", r); }
   return r;
@@ -845,7 +879,7 @@ static DWORD run(void *unused)
     if (!take(qm, 1000)) continue;
     if ((x = head)) { head = x->next; if (!head) tail = 0; count--; whole -= !x->more; bytes -= x->n; x->next = 0; }
     ReleaseMutex(qm);
-    if (!x) { WaitForSingleObject(qev, 100); continue; }
+    if (!x) { pace_idle(); WaitForSingleObject(qev, 100); continue; }
     if (fresh && !x->key) { drop(x); need_key = 1; continue; }
     x->first = (u8)fresh; fresh = 0;
     if (!x->more) pace_in(&x->w);                      /* it may come out before the call is over */
