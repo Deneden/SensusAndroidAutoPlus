@@ -77,6 +77,7 @@ typedef struct {
   int defaults;                                        /* which round of new values "as they come" this unit has had, see settings_load */
   int map_song;                                        /* 1: what plays is told on the live map too, below it, and the phone keeps to what is above. */
   int song_alone;                                      /* 1: with map_song, the song is there without the map. The phone goes on drawing its map, and strip.c paints it over: so the way to the display is the same */
+  int hud_guidance;                                    /* 1: the next turn on the head-up display and in the driver display's own place for it (hud.c), in a car that has a head-up display. Off as it comes */
   int car_position;                                    /* 1: the phone is offered the position from the car's own GPS (an IHU 3.2). 0, as it comes: the phone uses its own */
 } settings;
 extern settings g_set;
@@ -157,7 +158,7 @@ void session_ui(ui_state *u);
 void ui_far(char *to, int cap, const ui_state *u);     /* how far, and the exit of a roundabout: "350 m, exit 2" */
 void session_plain_sound(const char *why);             /* the AAC cannot be used: plain samples from now on, and the phone is asked once more */
 int session_turn_ours(void);                            /* 1: the phone leaves the next turn out of its map on the driver display, and we show it */
-int session_map_low(void);                             /* 1: the phone keeps to the upper part of the live map, as a song may be below it */
+int session_map_low(void); int session_song_fits(void);                             /* 1: the phone keeps to the upper part of the live map, as a song may be below it */
 int session_map_light(void);                           /* 1: the live map is to be light now, 0: dark */
 void ui_video_bad(int bad);                            /* 1: the decoder does not work, 2: it is left alone, see video_check */
 void ui_link(int connected, const char *head, const char *detail);     /* what the cable is doing, while there is no session */
@@ -212,6 +213,7 @@ void mic_open(int on);
 void car_start(void);
 void car_processes(int all);                           /* writes to the log what runs, and looks for the car's own Android Auto */
 extern volatile int car_stock_app;
+u32 car_process_id(const char *name);                  /* 0: it does not run, or more than once */
 void *qvi(const char *name);                           /* a function of QtVictoriaIF.dll */
 
 /* ---- dim.c: the driver display ---- */
@@ -258,6 +260,12 @@ int guide_ask(void);                                   /* 1: asked; guide_reply 
 int guide_reply(void);
 void guide_refused(void);                              /* not asked again for half a minute */
 void guide_give_back(void);
+
+/* ---- hud.c: the head-up display ---- */
+void hud_check(void);                                  /* at the start, as guide_check */
+void hud_dare(void);
+void hud_start(void);                                  /* if the setting asks for it; once */
+void hud_end(void);
 void plane_fade(void);                                  /* a day<->night change: dip the live map through black, so it does not flash the driver */
 
 /* ---- wheel.c: the voice button on the steering wheel ---- */

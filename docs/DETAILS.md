@@ -127,6 +127,19 @@ then restore **Auto**. If the outgoing values change but the map does not, check
 With **Advanced → Position → Car** (`car_position = 1`; as it comes it is **Phone**, and the car is not asked) the phone is offered, on an IHU 3.2, the position from the car's own GPS (`QVICIFLocation`): latitude and longitude, about once a second. Whether it uses them is up to the phone. Speed, direction and
 how exact the position is are not told yet. The log says that a position came (`[car] the first position has come`), never where.
 
+## The head-up display
+With **Settings → Driver display → Head-up display** (`hud_guidance = 1`; as it comes it is off, and then nothing below happens) the next turn of the phone's route is shown on the windscreen and in the driver display's own guidance:
+the sign, the distance, the road and the lanes, drawn by the car. **It has not been tried in a car yet.** It was tested on a PC with the car's own `DIMManager.exe` of an IHU 3.2 and of an IHU 3.0.
+
+It works by loading a small library of ours, `AAProdigyHud.dll`, into the car's `DIMManager.exe`. For that reason it is careful:
+- The car is first asked for its head-up display. Without one (or with a kind that is not known) `DIMManager.exe` is not touched.
+- The library is loaded only when the phone guides for the first time, and it calls the car's functions only if the program is, byte for byte, one of the two that are known. With any other software version it does nothing.
+- If the app ends or falls silent, the turn is taken away after about three seconds. A fault inside the library is caught, and it then does nothing until the unit is restarted.
+- If the unit or the app stops while the library is being started, the file `hud.try` stays in the data folder, and the next run leaves it alone until the setting is chosen anew.
+
+Switching it off takes the turn away at once; the library itself stays in memory, idle, until the unit restarts. A roundabout has an arrow only when the phone gives its exit angle. While the car's own navigation guides too, both write to the same place, so use one of them.
+In the [log](#logs) look for `[hud]`: it says whether the car has a head-up display, whether the software was recognised, and what went wrong.
+
 ## The small view
 Above the phone's picture, where the car itself takes the touches, stands the next turn while the phone guides (sign, distance, road), otherwise the song with its cover, otherwise the name of the app.
 
