@@ -1933,20 +1933,23 @@ def live_map(part):
     if part == 14:                                       # the song alone, without the map
         kept = lambda: open(os.path.join(DATA, "settings.txt")).read()
         def green(): a = seen(Plane.frames[-1][1]); return [y for y in range(480) for x in range(100, 200) if a(x, y) == (10, 200, 30)]
+        def same(rows): a, b = [bytes(uc.mem_read(a - Plane.APART, Plane.BYTES)) for a in Plane.pieces.values()]; return all(a[y * 2560:y * 2560 + 2560] == b[y * 2560:y * 2560 + 2560] for y in rows)      # neither buffer has kept what was before
         def bare(rows): a = seen(Plane.frames[-1][1]); return all(max(a(x, y)) < 40 for y in rows for x in range(0, 640, 5))
         [emit("command(int,int)", n, v) for n, v in ((6, 2), (26, 1), (27, 1), (12, 3))]; advance(2300)
         check("music without the map: kept, and the page is told", "song_alone = 1" in kept() and props["songAlone"] == 1 and props["mapSong"] == 1 and props["map"] == 3)
         p = connect(); begin(); draw(800); check("nothing plays yet: dark, and no map", mine() and bare(range(0, 480, 4)))
         b = io.BytesIO(); Image.new("RGB", (256, 256), (10, 200, 30)).save(b, "PNG"); p.message(10, 0x8003, pb((1, "One"), (2, "Band"), (4, b.getvalue()))); draw(1200); g = green()
-        check("the song with its cover in the middle, on dark", len(g) == 10000 and (min(g), max(g)) == (177, 276) and bare(list(range(0, 160, 4)) + list(range(296, 480, 4))), (len(g), g[:1], g[-1:]))
+        check("the song with its cover in the middle, on dark, in both buffers", same(range(480)) and len(g) == 10000 and (min(g), max(g)) == (177, 276) and bare(list(range(0, 160, 4)) + list(range(296, 480, 4))), (len(g), g[:1], g[-1:]))
         left = re.findall(r"\[plane\] 30 frames.*; (\d+) of 100 rows left as they were", the_log()); check("what is ours alone is not painted again and again", left and int(left[-1]) >= 70, left)
-        n = len(Plane.frames); at = Plane.shown() - Plane.APART; draw(300); before = Plane.picture(); draw(2600); check("and every row is written now and then all the same, so that nothing wrong stays", len(Plane.frames) - n > 64 and Plane.picture() == before, len(Plane.frames) - n)
+        for a in Plane.pieces.values():                      # something else has written over the song, in both of our buffers
+            for y in (170, 200, 201, 250): uc.mem_write(a - Plane.APART + y * 2560, b"\x55" * 2560)
+        n = len(Plane.frames); draw(2600); check("every row is written now and then all the same: what was spoilt is right again, in both buffers", len(Plane.frames) - n > 64 and same(range(480)) and len(green()) == 10000 and bare(range(0, 160, 4)), len(Plane.frames) - n)
         a = seen(Plane.frames[-1][1]); check("and its name", sum(min(a(x, y)) > 235 for x in range(208, 540) for y in range(165, 290)) > 60)
         p.message(9, 0x8003, pb((1, 1))); p.message(9, 0x8004, pb((1, "\u00d6stergatan"), (2, 1), (3, 4))); p.message(9, 0x8005, pb((1, 350))); draw(700); check("no turn over it: that belongs to the map", bare(range(0, 160, 4)) and "shown by us" not in the_log())
         n = len([1 for c, _, k, m in p.got if (c, k) == (11, 0x8008)]); emit("command(int,int)", 27, 0); advance(100); check("without a new stream, which would close the display for a moment", len([1 for c, _, k, m in p.got if (c, k) == (11, 0x8008)]) == n); draw(700); a = seen(Plane.frames[-1][1]); g = green()
-        check("the map switched on: at once, with the turn above and the song below", near(a(120, 40), (250, 20, 40)) and (min(g), max(g)) == (291, 390) and sum(min(a(x, y)) > 235 for x in range(190, 530) for y in range(50, 134)) > 60, (a(120, 40), g[:1], g[-1:]))
-        emit("command(int,int)", 27, 1); draw(700); g = green(); check("and off again: the song alone", bare(range(0, 160, 4)) and g and min(g) == 177)
-        emit("command(int,int)", 6, 1); advance(2300); draw(900); a = seen(Plane.frames[-1][1]); check("the light theme: light from edge to edge", all(min(a(x, y)) > 220 for y in list(range(0, 160, 8)) + list(range(296, 480, 8)) for x in range(0, 640, 10)) and len(green()) == 10000)
+        check("the map switched on: at once, with the turn above and the song below", same(range(280, 480)) and near(a(120, 40), (250, 20, 40)) and (min(g), max(g)) == (291, 390) and sum(min(a(x, y)) > 235 for x in range(190, 530) for y in range(50, 134)) > 60, (a(120, 40), g[:1], g[-1:]))
+        emit("command(int,int)", 27, 1); draw(700); g = green(); check("and off again: the song alone", same(range(480)) and bare(range(0, 160, 4)) and g and min(g) == 177)
+        emit("command(int,int)", 6, 1); advance(2300); draw(900); a = seen(Plane.frames[-1][1]); check("the light theme: light from edge to edge, in both buffers", same(range(480)) and all(min(a(x, y)) > 220 for y in list(range(0, 160, 8)) + list(range(296, 480, 8)) for x in range(0, 640, 10)) and len(green()) == 10000)
         emit("command(int,int)", 12, 0); advance(1500); check("both off: the driver display is given back to the car", not mine() and props["map"] == 0)
         emit("command(int,int)", 27, 0); emit("command(int,int)", 26, 0); emit("command(int,int)", 12, 3); p = connect() if not Usb.connected else p; check("no title in the log", "Band" not in the_log()); return
     if part == 10:
