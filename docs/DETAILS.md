@@ -110,6 +110,10 @@ picture as it paints it. That was tried on a PC only. If the map cannot be shown
 **Writing that our own letters lack** (Arabic, Hebrew, Thai, Chinese ...), in a street, a distance or a song on the live map, is drawn by the unit's own Qt in Volvo's font (`src/words.c`), on the page's thread, and laid in with the next
 picture of the map. A unit that cannot do that shows question marks, and the log has a line with `[words]`. It was tried on a PC only, with a real Qt 5.1.
 
+## The car's position
+On an IHU 3.2 the phone is offered the position from the car's own GPS (`QVICIFLocation`): latitude and longitude, about once a second. Whether it uses them is up to the phone. Speed, direction and
+how exact the position is are not told yet. The log says that a position came (`[car] the first position has come`), never where.
+
 ## The small view
 Above the phone's picture, where the car itself takes the touches, stands the next turn while the phone guides (sign, distance, road), otherwise the song with its cover, otherwise the name of the app.
 
@@ -139,7 +143,7 @@ phone the app cannot find on its own — not the network's gateway, not a usual 
 
 ## Logs
 `\HDD3\homebrew\logs\AAProdigy\view.log`, the folder all homebrew apps share. Nothing is written to a USB stick. The service writes a few lines per drive to
-`view-service.log` in the app's own folder. No names, numbers, titles, streets or addresses are in them.
+`view-service.log` in the app's own folder. No names, numbers, titles, streets, addresses or positions are in them.
 
 For a connection that breaks off: `[link]` tells every five seconds how the cable is doing, and every second how a phone that has gone quiet looks to the car's driver; `[box]` lists the last 96
 transfers before the end (time, size and first bytes, which are encrypted); `[aa] at the end` says when each kind of message was last seen; `[car] processors busy` how busy the unit is.
