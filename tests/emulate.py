@@ -1093,9 +1093,9 @@ def story_1():
     Car.night = 1; advance(2500); check("night, by the value the unit has stored", dark() == 1)
     Car.signal = 1; advance(2500); check("the car's signal says day: it counts for more than the stored value", dark() == 0)
     bars = lambda: [one(unpb(one(m, 1)), 4) for c, _, k, m in p.got if (c, k) == (1, 0x8009)]      # the theme for the phone's own bars and menus: 1 light, 2 dark
-    Car.night = 0; Car.signal = 2; advance(2500); check("evening: the signal says night, the stored value never does", dark() == 1)
+    Car.night = 0; Car.signal = 2; advance(2500); check("evening: the signal says night, the stored value never does", dark() == 1); advance(4000)
     check("and the phone is asked to draw its bars dark, which the night sensor alone does not do", bars()[-1:] == [2] and "[aa] the phone is asked to draw its bars dark" in the_log(), bars())
-    Car.signal = 1; advance(2500); check("morning", dark() == 0); check("its bars light again", bars()[-1:] == [1], bars())
+    Car.signal = 1; advance(2500); check("morning", dark() == 0); advance(4000); check("its bars light again", bars()[-1:] == [1], bars())
     check("the theme was in what the phone was offered at the start", one(unpb(dict(unpb(one(p.services[1][1], 4)))[11]), 4) in (1, 2), p.services[1])
     check("both are in the log", "[car] night (signal 2, stored 0)" in the_log() and "[car] day (signal 1, stored 0)" in the_log())
     # the car takes the sound
@@ -2551,7 +2551,12 @@ def story_137():
     check("and the phone is asked to draw it dark", more.get(4) == 2, more)
     check("the big picture goes by the car all the same: light by day", dict(unpb(dict(unpb(one(p.services[1][1], 4))).get(11, b""))).get(4) == 1)
     check("a size and a theme that cannot be, further down in the file, are not taken", "live_map_dpi" in the_log() and "map_theme" in the_log(), [l for l in the_log().splitlines() if "[settings]" in l][-4:])
-    unplug(); advance(2500)
+    bars = lambda q: [one(unpb(one(m, 1)), 4) for c, _, k, m in q.got if (c, k) == (1, 0x8009)]
+    advance(4000); Car.signals = True; Car.signal = 2; advance(6000); check("dusk: the phone is asked to draw its bars dark, into a picture that has run a while", bars(p)[-1:] == [2], bars(p))
+    unplug(); advance(2500)                                  # as seen in a car: the phone said nothing more after it
+    t = open(os.path.join(DATA, "settings.txt")).read(); check("a phone that goes right after that is not asked it again: the theme as it connects, from now on", "bars_theme = 1" in t and "does not bear another theme" in the_log(), t[-300:])
+    p = new_phone(); plug(p); check("up again, dark from the start", session(p) and dict(unpb(dict(unpb(one(p.services[1][1], 4)))[11])).get(4) == 2)
+    Car.signal = 1; advance(9000); check("and at dawn its bars stay as they are", 1 not in bars(p), bars(p)); unplug(); advance(2500)
 
 
 def story_138():

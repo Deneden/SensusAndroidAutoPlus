@@ -75,7 +75,8 @@ typedef struct {
                                                           number that is not its exit (seen in a car: 5 at the second of three), and draws its own picture right */
   int touch_micros;                                    /* 1: touches are timed in microseconds, as up to 3.3.0. 0: in nanoseconds, which is what the car's own Android Auto
                                                           was found to send (by others, in its program). Phones took both so far */
-  int ui_theme;                                        /* 1: the phone is told to draw its own bars and menus light by day and dark by night, as its map; 0: it chooses */
+  int ui_theme;                                        /* 0: the phone chooses the colours of its own bars and menus (dark, as seen). 1: told light by day and dark by night as it
+                                                          connects, and kept until it connects again. 2: told anew when day turns to night, into a picture that has run a while */
   char bluetooth[20];                                  /* the car's address, "" to leave calls to the car's own Bluetooth */
   int protocol;                                        /* 1 to 7: version 1.x is asked for; from 10 on both numbers, 43 is 4.3. From there on the phone leaves its card with the next turn out of the map */
   char name[40], version[24];
@@ -110,6 +111,7 @@ void aa_touch(aa *s, int action, int index, const aa_point *p, int n);
 void aa_key(aa *s, int code, int down);
 int aa_voice(aa *s);                                   /* starts the assistant, as the voice button held in a car: 1 asked, -1 it listens already, 0 no phone */
 void aa_video_focus(aa *s, int ours);                  /* 1: show us, 0: the screen is another's */
+int aa_theme_trouble(const aa *s);                    /* 1: this phone went silent when it was asked for another theme in a running picture */
 void aa_layout(aa *s, int below);                      /* so many lines at the bottom of what is shown are hidden from now on: the phone is asked to do without them */
 void aa_video_done(aa *s, int frames);                 /* so many have been decoded */
 void aa_map(aa *s, int on);                            /* 0: the phone stops drawing it; it is on after aa_start */

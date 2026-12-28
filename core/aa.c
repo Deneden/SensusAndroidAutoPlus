@@ -60,7 +60,8 @@ struct aa {
   /* the channels */
   int session[CHANNELS];
   int map_on, map_set, map_told;                       /* wanted; the phone has set it up; what it was told: 1 the map is seen, 0 it is not */
-  int below, below_told, layout_trouble, theme_told;   /* aa_layout */
+  int below, below_told, layout_trouble, theme_told, theme_trouble;   /* aa_layout */
+  u32 video_at, sent_at, theme_at;                     /* when the picture started, when the last layout went, when one with another theme did */
   u32 layout_at;
   char lanes[64];                                      /* as last told */
   int exit;                                            /* the same: of the roundabout ahead, 0: none */
@@ -131,6 +132,10 @@ static void set_stage(aa *s, int stage, const char *why)
   if (stage >= AA_ENDED && s->layout_at) {             /* twice an end right after it: this phone does not bear it */
     if (now - s->layout_at < 3000 && s->layout_trouble < 2 && ++s->layout_trouble == 2) say(s, AA_ERROR, "[aa] the phone went twice after a new layout: it is not sent one again");
     s->layout_at = 0;
+  }
+  if (stage >= AA_ENDED && s->theme_at) {              /* seen in a car: asked for another theme, the phone said nothing more at all. Once is enough */
+    if (now - s->theme_at < 12000) { s->theme_trouble = 1; say(s, AA_ERROR, "[aa] the phone went right after it was asked for another theme: it is not asked that again while it is connected"); }
+    s->theme_at = 0;
   }
   s->stage = stage; s->stage_at = now;
   if (stage == AA_ENDED || stage == AA_FAILED) { s->first = s->last = 0; }
@@ -381,7 +386,7 @@ static void send_sensor(aa *s, int type, int value)
 }
 void aa_driving(aa *s, int bits) { if (s->driving == bits) return; s->driving = bits; say(s, AA_INFO, "[aa] driving restriction %d", bits); if (s->want_driving) send_sensor(s, SENSOR_DRIVING, bits); }
 static void send_layout(aa *s);
-void aa_night(aa *s, int night) { if (s->night == night) return; s->night = night; if (s->want_night) send_sensor(s, SENSOR_NIGHT, night); if (live(s)) send_layout(s); }
+void aa_night(aa *s, int night) { if (s->night == night) return; s->night = night; if (s->want_night) send_sensor(s, SENSOR_NIGHT, night); }      /* the theme follows from aa_tick, see send_layout */
 
 /* ---- messages ---- */
 static void on_control(aa *s, int ch, int id, const u8 *p, u32 n)
@@ -486,7 +491,9 @@ static void send_layout(aa *s)
 {
   u8 b[40], b2[32], b3[24]; pbw w, u, m;
   const aa_config *c = &s->conf;
-  int th = theme(s);
+  u32 now = s->host.ms(s->host.ctx);
+  int th = s->theme_told;                              /* another theme only with ui_theme 2, and only into a picture that has run in peace for a while: with its start it stopped the phone */
+  if (c->ui_theme == 2 && !s->theme_trouble && theme(s) != th && now - s->video_at >= 3000 && now - s->sent_at >= 3000) th = theme(s);
   if (s->video_started != 1 || (s->below == s->below_told && th == s->theme_told) || s->layout_trouble >= 2) return;
   int top = c->margin_h / 2, left = c->margin_w / 2;
   pb_init(&m, b3, sizeof b3);
@@ -494,11 +501,12 @@ static void send_layout(aa *s)
   pb_init(&u, b2, sizeof b2); pb_sub(&u, 1, &m); if (th) pb_int(&u, 4, th);      /* the theme with it each time, and by itself at dusk and dawn */
   pb_init(&w, b, sizeof b); pb_sub(&w, 1, &u);
   send_pb(s, CH_VIDEO, S_LAYOUT, &w);
-  if (th != s->theme_told) say(s, AA_INFO, "[aa] the phone is asked to draw its bars %s", th == 2 ? "dark" : "light");
-  s->below_told = s->below; s->theme_told = th; s->layout_at = s->host.ms(s->host.ctx) | 1;
+  if (th != s->theme_told) { s->theme_at = now | 1; say(s, AA_INFO, "[aa] the phone is asked to draw its bars %s", th == 2 ? "dark" : "light"); }
+  s->below_told = s->below; s->theme_told = th; s->layout_at = now | 1; s->sent_at = now;
   say(s, AA_INFO, "[aa] a new layout for the phone: %d lines less at the bottom", s->below);
 }
 void aa_layout(aa *s, int below) { s->below = below; if (live(s)) send_layout(s); }
+int aa_theme_trouble(const aa *s) { return s->theme_trouble; }
 
 void aa_video_focus(aa *s, int ours)
 {
@@ -572,7 +580,7 @@ static void on_stream(aa *s, int ch, int id, const u8 *p, u32 n)
   case S_START:
     s->session[ch] = (int)pb_get(p, n, 1, 0);
     say(s, AA_INFO, "[aa] %s: start, session %d, setting %d", channel_name[ch], s->session[ch], (int)pb_get(p, n, 2, 0));
-    if (ch == CH_VIDEO) { s->video_started = 1; event(s, AA_EV_VIDEO, 1, 0, 0); send_layout(s); }
+    if (ch == CH_VIDEO) { s->video_started = 1; s->video_at = s->host.ms(s->host.ctx); event(s, AA_EV_VIDEO, 1, 0, 0); send_layout(s); }
     else if (ch == CH_MAP) event(s, AA_EV_MAP, 1, 0, 0);
     else if (stream >= 0 && stream < AA_STREAMS) event(s, AA_EV_AUDIO, stream, 1, 0);
     return;
@@ -939,7 +947,7 @@ void aa_start(aa *s, const aa_config *c)
   s->have = 0; s->tls_on = 0; s->plain_done = 0; s->greeted_again = 0; s->talking = 0; s->voice_try = 0; s->ping_open = 0; s->first = s->last = 0;
   s->kinds = 0;
   s->map_on = 1; s->map_set = 0; s->map_told = -1;
-  s->below = s->below_told = 0; s->layout_at = 0;
+  s->below = s->below_told = 0; s->layout_at = 0; s->theme_at = s->sent_at = s->video_at = 0;
   s->video_started = -1; s->mic_open = 0; s->want_driving = s->want_night = 0; s->focus_wanted = 0; s->mic_window = 2; s->lanes[0] = 0; s->exit = s->exit_angle = 0;
   for (int i = 0; i < CHANNELS; i++) { s->ch[i].n = 0; s->ch[i].open = s->ch[i].busy = 0; s->session[i] = 0; s->told[i] = 0; }
   memset(&s->n, 0, sizeof s->n); memset(&s->before, 0, sizeof s->before);
@@ -977,6 +985,7 @@ void aa_tick(aa *s)
     say(s, AA_INFO, "[aa] no answer yet, greeting the phone once more");
     greet(s);
   }
+  send_layout(s);                                      /* a theme that waits for its moment */
   if (s->focus_wanted && now - s->focus_at > 1500) {   /* the car has not answered: the phone must not wait for ever */
     say(s, AA_ERROR, "[aa] no answer from the car about the sound");
     aa_audio_focus(s, AA_FOCUS_LOSS, 0);

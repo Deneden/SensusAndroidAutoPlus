@@ -58,7 +58,6 @@ typedef struct {
                                                           a roundabout's exit where the message for our card does not (Waze). On the Advanced screen as "Turn by turn" */
   int wifi_aac;                                        /* 1: over Wi-Fi the music is asked for as AAC, which is much smaller; switched off by itself with a phone that sends none that can be used */
   int card_transparency;                               /* of the card with the next turn on the live map (strip.c), in percent: 0 hides the map behind it, 100 leaves only what is written */
-  int map_song;                                        /* 1: what plays is told on the live map too, below it, and the phone keeps to what is above */
   int live_dpi;                                        /* how large things are on the live map; 140 is what was seen in a car */
   int live_area;                                       /* how much of the live map the driver display's theme leaves free. 0: as the car's own theme, with the gauges over both sides;
                                                           1: a theme with a larger opening; 2: all of the plane; 3: a picture of live_w x live_h. The phone lays its map and signs out for it */
@@ -72,7 +71,9 @@ typedef struct {
   int voice_volume;                                    /* directions and the assistant, in percent of how the phone sends them: they come softer than music does, so 175 as it comes */
   int guidance_source;                                 /* 1: directions and the assistant are played on the car's own source for them, which has its own volume (guide.c). Not on an IHU 3.0 */
   int map_theme;                                       /* an override of how the driver display's map is drawn. 0: follow the app's Theme (day and night as the car, like the big picture); 1 light; 2 dark. Was settings.txt onlyas the car, 1: light, 2: dark. A Pixel 10 does it; not seen in a car */
-  int ui_theme;                                        /* 1: the phone is told the Theme for its own bars and menus too, not for its map alone; settings.txt only */
+  int ui_theme;                                        /* the Theme for the phone's own bars and menus too, not for its map alone. 0: not told; 1: as it connects; 2: also when it
+                                                          changes, which goes back to 1 by itself with a phone that ends over it. settings.txt only, as bars_theme */
+  int map_song;                                        /* 1: what plays is told on the live map too, below it, and the phone keeps to what is above. */
   int song_alone;                                      /* 1: with map_song, the song is there without the map. The phone goes on drawing its map, and strip.c paints it over: so the way to the display is the same */
 } settings;
 extern settings g_set;

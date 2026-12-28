@@ -117,6 +117,7 @@ static void on_event(void *c, int e, int a, int b, const char *t)
   switch (e) {
   case AA_EV_STAGE:
     if (a == AA_ENDED || a == AA_FAILED) { video_stop(); map_start(0); cluster_stop(); sound_quiet(); mic_open(0); }
+    if ((a == AA_ENDED || a == AA_FAILED) && g_set.ui_theme == 2 && core && aa_theme_trouble(core)) { g_set.ui_theme = 1; settings_save(); LOGE("[session] the phone does not bear another theme while it runs: from now on it is told one as it connects only"); }
     if (a == AA_RUNNING) turn_proven = 1;              /* what goes wrong after that has another cause */
     if (a == AA_FAILED && turn_ours && !turn_proven) { turn_refused = 1; LOGE("[session] it failed with version 4.3: from now on 1.6 is asked for, and the phone draws the next turn itself"); }
     if ((a == AA_ENDED || a == AA_FAILED) && aac_asked && !aac_proven && got_to >= AA_DISCOVERY && got_to < AA_RUNNING && !aac_refused) { aac_refused = 1; LOGE("[session] it ended while the channels were being set up, with the music offered as AAC: as plain samples from now on, until the app is started again"); }
