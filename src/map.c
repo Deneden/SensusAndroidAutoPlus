@@ -112,7 +112,7 @@ static int live(const cluster_picture *p)
   if (!is_live()) { if (drawing) { plane_close(); drawing = 0; } return -1; }
   int any = lit(p, drawing), was = drawing;
   drawing = any && plane_draw(p, cluster_turn());
-  if (was && !any) plane_close();
+  if (was && !drawing) plane_close();                  /* also if it could not be drawn: the last picture does not stay on the display */
   if (drawing) { lock_in(&lk); ready = 0; lock_out(&lk); }      /* the cover stays beside it */
   return drawing ? 1 : any ? -1 : 0;
 }

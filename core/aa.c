@@ -186,6 +186,7 @@ static void post(aa *s, int ch, int flags, int id, const u8 *p, int n)
 }
 static void send_pb(aa *s, int ch, int id, const pbw *w) { post(s, ch, F_CRYPT, id, w->b, w->n); }
 static void send_tls(void *ctx, const u8 *p, u32 n) { post(ctx, CH_CONTROL, 0, M_TLS, p, (int)n); }
+static void discard(void *ctx, const u8 *p, u32 n);
 static void send_int(aa *s, int ch, int flags, int id, int field, int v)
 {
   u8 b[16]; pbw w;
@@ -405,12 +406,12 @@ static void on_control(aa *s, int ch, int id, const u8 *p, u32 n)
     if (!s->id.key_type) say(s, AA_ERROR, "[aa] we have no certificate to show");
     set_stage(s, AA_TLS, 0);
     tls_start(&s->tls, &s->id, s->conf.seed, tls_log, s);
-    if (tls_push(&s->tls, 0, 0, send_tls, send_tls) < 0) set_stage(s, AA_FAILED, tls_error(&s->tls, t, sizeof t));
+    if (tls_push(&s->tls, 0, 0, send_tls, discard) < 0) set_stage(s, AA_FAILED, tls_error(&s->tls, t, sizeof t));
     return;
   }
   case M_TLS:
     if (s->stage != AA_TLS) { say(s, AA_ERROR, "[aa] TLS data at the wrong time"); return; }
-    if (tls_push(&s->tls, p, n, send_tls, send_tls) < 0) { set_stage(s, AA_FAILED, tls_error(&s->tls, t, sizeof t)); return; }
+    if (tls_push(&s->tls, p, n, send_tls, discard) < 0)      /* what a phone sends encrypted right behind its handshake is not sent back to it in the open */ { set_stage(s, AA_FAILED, tls_error(&s->tls, t, sizeof t)); return; }
     if (!tls_ready(&s->tls)) return;
     say(s, AA_INFO, "[tls] encrypted: %s; our certificate was %s", tls_cipher(&s->tls, t, sizeof t), s->tls.asked ? "asked for" : "NOT asked for");
     pb_int(&w, 1, 0);
@@ -428,6 +429,7 @@ static void on_control(aa *s, int ch, int id, const u8 *p, u32 n)
     t[0] = 0;
     while (pb_next(&r)) if ((r.field == 4 || r.field == 5) && r.type == 2) {
       int l = (int)strlen(t), k = 0;
+      if (l >= 120) break;                             /* a phone with hundreds of such fields: each one more put a space further on, past the end of t */
       if (l) t[l++] = ' ';
       for (; k < (int)r.len && l < 120; k++) t[l++] = (char)r.data[k];
       t[l] = 0;
@@ -840,7 +842,8 @@ static void collect(void *ctx, const u8 *p, u32 n)
   if (!n) return;
   u32 need = c->n + n;
   if (need > c->cap) {
-    u32 cap = need > c->total ? need : c->total;
+    u32 said = c->total > 1024 * 1024 ? 1024 * 1024 : c->total;      /* what the phone says the message will be is believed up to this; beyond it, room is made as the bytes come */
+    u32 cap = need > said ? need : said;
     cap = cap < 32768 ? 32768 : cap + cap / 4;
     u8 *b = s->alloc(cap);
     if (!b) { set_stage(s, AA_FAILED, "a message is too large, or there is no memory for it"); return; }

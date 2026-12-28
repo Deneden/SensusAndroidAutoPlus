@@ -137,7 +137,7 @@ class Phone:
         elif ch == 0 and mid == 4:
             assert self.stage == "authentication" and not crypt and unpb(body) == [(1, 0)], (self.stage, body)
             self.stage = "encrypted"
-            self.message(0, 5, pb((1, b"\x89PNG"), (4, "Pixel 8"), (5, "Google")))
+            self.message(0, 5, pb((1, b"\x89PNG"), (4, "Pixel 8"), (5, "Google"), *getattr(self, "more_names", ())))
         elif ch == 0 and mid in (11, 12):                  # pings go in the clear, as in aasdk and OpenAuto Prodigy
             assert not crypt and self.stage == "encrypted"
             m = unpb(body); self.got.append((ch, control, mid, m))

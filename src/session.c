@@ -375,10 +375,10 @@ void session_open(int wireless)
 void session_feed(const u8 *p, u32 n) { lock_in(&lk); aa_feed(core, p, n); lock_out(&lk); }
 int session_out(u8 *p, int cap) { lock_in(&lk); int n = aa_next_out(core, p, cap); lock_out(&lk); return n; }
 void session_drop(const char *why) { lock_in(&lk); aa_drop(core, why); lock_out(&lk); }
-void session_bye(void) { cluster_stop(); lock_in(&lk); aa_bye(core); lock_out(&lk); }
+void session_bye(void) { cluster_stop(); if (!core) return; lock_in(&lk); aa_bye(core); lock_out(&lk); }
 int session_crossed(void) { aa_counts c; if (!core) return 0; lock_in(&lk); aa_get_counts(core, &c); lock_out(&lk); return c.foreign != 0; }
 int session_stage(void) { return core ? aa_stage_of(core) : AA_IDLE; }
-void session_video_done(int frames) { lock_in(&lk); aa_video_done(core, frames); lock_out(&lk); }
+void session_video_done(int frames) { if (!core) return; lock_in(&lk); aa_video_done(core, frames); lock_out(&lk); }
 int session_map_size(int *w, int *h) { int v = __atomic_load_n(&map_pic, __ATOMIC_ACQUIRE); *w = v >> 16; *h = v & 0xFFFF; return v != 0; }
 int session_map_wide(void) { return __atomic_load_n(&map_wide, __ATOMIC_ACQUIRE); }
 void session_map_done(int frames) { lock_in(&lk); aa_map_done(core, frames); lock_out(&lk); }
@@ -392,11 +392,11 @@ void session_map(int on)
 }
 void session_map_again(void) { lock_in(&lk); if (!map_over) aa_map_again(core); lock_out(&lk); }
 void session_map_over(void) { lock_in(&lk); map_over = 1; aa_map(core, 0); lock_out(&lk); }
-void session_audio_focus(int state, int by_itself) { if (state == AA_FOCUS_GAIN) dim_again(); lock_in(&lk); aa_audio_focus(core, state, by_itself); lock_out(&lk); }
-void session_mic(const short *pcm, int samples) { lock_in(&lk); aa_mic(core, pcm, samples); lock_out(&lk); }
+void session_audio_focus(int state, int by_itself) { if (state == AA_FOCUS_GAIN) dim_again(); if (!core) return; lock_in(&lk); aa_audio_focus(core, state, by_itself); lock_out(&lk); }
+void session_mic(const short *pcm, int samples) { if (!core) return; lock_in(&lk); aa_mic(core, pcm, samples); lock_out(&lk); }
 void session_driving(int r) { lock_in(&lk); restricted = r; if (core) aa_driving(core, r ? AA_DRIVE_RESTRICTED : AA_DRIVE_FREE); lock_out(&lk); }
 void session_night(int n) { lock_in(&lk); at_night = n; if (core) aa_night(core, n); lock_out(&lk); if (g_set.map == MAP_LIVE) plane_fade(); }      /* the live map dips through black on the change, so dusk does not flash the driver */
-void session_key(int code) { lock_in(&lk); aa_key(core, code, 1); aa_key(core, code, 0); lock_out(&lk); }
+void session_key(int code) { if (!core) return; lock_in(&lk); aa_key(core, code, 1); aa_key(core, code, 0); lock_out(&lk); }
 int session_voice(void) { if (!core) return 0; lock_in(&lk); int r = aa_voice(core); lock_out(&lk); return r; }
 void session_screen(int ours)
 {
@@ -454,6 +454,7 @@ static void plain_sound(void)
 void session_show(void)                                /* back, after the user has left Android Auto in the phone's menu */
 {
   LOG("[session] back to Android Auto");
+  if (!core) return;
   lock_in(&lk); aa_video_focus(core, 1); lock_out(&lk);
 }
 

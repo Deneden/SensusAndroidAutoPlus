@@ -276,6 +276,7 @@ static int give(const u8 *a, u32 an, const u8 *b, u32 bn, u32 ts)
   while (at < all) {
     omx_buffer *q = free_input();
     if (!q) return 0;
+    if (!q->room || !q->data) { lock_in(&lk); in_free[in_put++ % MOST] = q; lock_out(&lk); LOGE("[video] a buffer of the decoder has no room"); return 0; }      /* or this would go round for ever */
     u32 n = 0;
     while (n < q->room && at < all) {
       const u8 *from = at < an ? a + at : b + (at - an);
@@ -547,7 +548,7 @@ static DWORD taker(void *unused)
       if (!b) break;
       if (!d) continue;
       if (b->filled) {
-        if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x, brightness of its middle %u", b->filled, b->flags, b->data[b->offset + port[1][14] * (u32)(now.h / 2) + (u32)now.w / 2]); }
+        if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x, brightness of its middle %u", b->filled, b->flags, b->data && port[1][14] * (u32)(now.h / 2) + (u32)now.w / 2 < b->filled ? b->data[b->offset + port[1][14] * (u32)(now.h / 2) + (u32)now.w / 2] : 0); }
         broken = 0;                                    /* it copes */
         keep(b);
       } else LOGD("[video] an empty buffer has come out, flags %x", b->flags);

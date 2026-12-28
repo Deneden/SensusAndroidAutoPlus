@@ -41,8 +41,8 @@ void sound_data(int stream, const u8 *p, u32 n)
   lock_in(&lk);
   u32 in = r->in, out = __atomic_load_n(&r->out, __ATOMIC_ACQUIRE);
   if (n > RING - (in - out)) { if (r->lost++ < 10) LOGE("[sound] %s: %u samples do not fit and are dropped", names[stream], n); }
-  else { for (u32 i = 0; i < n; i++) r->s[(in + i) % RING] = (short)(p[2 * i] | p[2 * i + 1] << 8); __atomic_store_n(&r->in, in + n, __ATOMIC_RELEASE); }
-  r->last = GetTickCount();
+  r->last = GetTickCount();                            /* before the samples can be seen: with the old time beside new samples a stream started at once, without what is kept in hand */
+  if (!(n > RING - (in - out))) { for (u32 i = 0; i < n; i++) r->s[(in + i) % RING] = (short)(p[2 * i] | p[2 * i + 1] << 8); __atomic_store_n(&r->in, in + n, __ATOMIC_RELEASE); }
   lock_out(&lk);
   if (wake) SetEvent(wake);
 }
@@ -103,7 +103,7 @@ CALL(2, "second output given back", info_ours = 0)
 CALL(3, "second output has changed", info_ours = a)
 static void call4(void *self, int a) { static int before = -1; (void)self; a &= 0xFF; if (a != before) LOGD("[sound] the car: its sound: %d", a); before = a; sound_ours = a; }
 CALL(5, "its sound given back", sound_ours = 0)
-CALL(6, "its sound has changed", if (a && !sound_ours) returned = 1; sound_ours = a; if (wake) SetEvent(wake))
+CALL(6, "its sound has changed", int was = sound_ours; sound_ours = a; if (a && !was) returned = 1; if (wake) SetEvent(wake))      /* ours first: who sees `returned` must find the sound ours */
 CALL(7, "first microphone", (void)a)
 CALL(8, "first microphone given back", (void)a)
 CALL(9, "first microphone has changed", (void)a)
@@ -187,13 +187,14 @@ static int add(int s, int *mix, int frames, u32 rate, int level)
     ring_set_out(r, r->out + cut * (u32)c); have -= cut;
     LOGD("[sound] %s was %u ms behind, brought up", names[s], cut * 1000 / rates[s]);
   }
+  u32 out = r->out;                                    /* told to the other thread once for all the frames, not sample by sample */
   for (int i = 0; i < frames; i++) {
     if (have < 2) {
       r->playing = 0; ring_set_out(r, ring_in(r)); r->dry = r->on ? GetTickCount() | 1 : 0;
       if (r->on && r->gaps++ < 40) LOGD("[sound] %s: nothing more to play at the moment", names[s]);
       return 1;
     }
-    u32 at = r->out;
+    u32 at = out;
     int f = (int)(r->pos >> 8);                        /* 0 to 255 */
     int a = r->s[at % RING], b = r->s[(at + (u32)c) % RING], left = a + ((b - a) * f >> 8), right = left;
     if (c == 2) { a = r->s[(at + 1) % RING]; b = r->s[(at + 3) % RING]; right = a + ((b - a) * f >> 8); }
@@ -203,8 +204,9 @@ static int add(int s, int *mix, int frames, u32 rate, int level)
     u32 whole = r->pos >> 16;
     r->pos &= 0xFFFF;
     if (whole > have) whole = have;
-    ring_set_out(r, r->out + whole * (u32)c); have -= whole;
+    out += whole * (u32)c; have -= whole;
   }
+  ring_set_out(r, out);
   return 1;
 }
 
