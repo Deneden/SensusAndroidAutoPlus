@@ -192,7 +192,7 @@ static void take_cover(int none)                       /* none: the car's own li
   fresh = 0; news = 0;
   cover[0] = 0;
   lock_out(&lk);
-  take_art(g_set.map == MAP_LIVE ? b : 0, n);              /* without the song on the map too: it may be switched on while this one plays */
+  take_art(g_set.map_song && g_set.map == MAP_LIVE ? b : 0, n);
   if (!b) return;
   if (none) { ihu_free(b); return; }
   int known = n >= 8 && ((b[0] == 0x89 && b[1] == 'P') || (b[0] == 0xFF && b[1] == 0xD8) || (b[0] == 'B' && b[1] == 'M'));
