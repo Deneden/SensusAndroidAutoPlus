@@ -71,6 +71,7 @@ typedef struct {
   int silence;                                         /* ms without a word from the phone, nor an answer to a ping, until it is given up */
   int aac;                                             /* 1: the music is asked for as AAC with ADTS headers, a third of the size; 0: as plain samples */
   int sound_ahead;                                     /* pieces of sound the phone may send ahead; 0: 4 */
+  int location;                                        /* 1: the phone is offered the car's position, see aa_location */
   int turn_pictures;                                   /* 1: the phone is asked for the navigation app's own picture of each turn, beside its number. Waze gives a roundabout a
                                                           number that is not its exit (seen in a car: 5 at the second of three), and draws its own picture right */
   int touch_micros;                                    /* 1: touches are timed in microseconds, as up to 3.3.0. 0: in nanoseconds, which is what the car's own Android Auto
@@ -121,6 +122,7 @@ void aa_map_done(aa *s, int frames);
 void aa_audio_focus(aa *s, int state, int by_itself);  /* AA_FOCUS_..., by_itself: not the answer to a wish of the phone */
 void aa_driving(aa *s, int bits);
 void aa_night(aa *s, int night);
+void aa_location(aa *s, int lat_e7, int lon_e7);       /* where the car is, in degrees x 10^7 */
 void aa_mic(aa *s, const short *pcm, int samples);
 typedef struct { u32 in_bytes, out_bytes, in_frames, video_frames, video_bytes, audio_bytes[AA_STREAMS], mic_bytes, mic_left_out, touches, ping_ms, queued, foreign, music_kind; } aa_counts;      /* music_kind: what the phone has set the music up as, 1 plain, 4 AAC, 0 not yet; foreign: signs, before TLS is up, that another program reads or writes as well */
 void aa_get_counts(const aa *s, aa_counts *c);

@@ -36,7 +36,7 @@ def build():
     dll = os.path.join(OUT, "core.dll")
     rsp = os.path.join(OUT, "link.rsp")
     open(rsp, "w").write("\n".join('"%s"' % o.replace("\\", "/") for o in objs))
-    names = "aa_new aa_identity aa_start aa_feed aa_next_out aa_tick aa_bye aa_drop aa_stage_of aa_touch aa_key aa_voice aa_map aa_map_again aa_map_done aa_video_focus aa_video_done aa_audio_focus aa_driving aa_night aa_mic id_make pb_text aac_size aac_init aac_reset aac_push aac_trouble fingers_reset fingers_sample fingers_tick fingers_let_go fingers_down fingers_counted"
+    names = "aa_new aa_identity aa_start aa_feed aa_next_out aa_tick aa_bye aa_drop aa_stage_of aa_touch aa_key aa_voice aa_map aa_map_again aa_map_done aa_video_focus aa_video_done aa_audio_focus aa_driving aa_night aa_location aa_mic id_make pb_text aac_size aac_init aac_reset aac_push aac_trouble fingers_reset fingers_sample fingers_tick fingers_let_go fingers_down fingers_counted"
     d = os.path.join(OUT, "core.def")
     open(d, "w").write("EXPORTS\n" + "\n".join(names.split()) + "\n")
     subprocess.check_call(zig + ["cc", "-shared", "-o", dll, "@" + rsp] + ([d] if os.name == "nt" else []))
@@ -54,7 +54,7 @@ class Host(C.Structure):
 
 
 class Config(C.Structure):
-    _fields_ = [(n, C.c_int) for n in "width height fps margin_w margin_h dpi touch_w touch_h unacked rhd mic hide_clock map_dpi map_w map_pic_w map_pic_h map_beside map_ahead map_theme map_edge_x map_edge_top map_edge_y silence aac sound_ahead turn_pictures touch_micros ui_theme".split()] + \
+    _fields_ = [(n, C.c_int) for n in "width height fps margin_w margin_h dpi touch_w touch_h unacked rhd mic hide_clock map_dpi map_w map_pic_w map_pic_h map_beside map_ahead map_theme map_edge_x map_edge_top map_edge_y silence aac sound_ahead location turn_pictures touch_micros ui_theme".split()] + \
                [("bluetooth", C.c_char * 20), ("protocol", C.c_int), ("name", C.c_char * 40), ("version", C.c_char * 24), ("seed", C.c_ubyte * 32)]
 
 
@@ -449,6 +449,13 @@ def main():
     check("it comes as it is, more of it ahead, and every piece is answered, its settings too", (u.aac, u.audio[0], p.last(4, 0x8003)[1], p.acks[4], p.last(4, 0x8004)[0]) == (b"part one, part two", b"", (2, 16), 3, (1, 6)), (u.aac, u.audio[0], p.last(4, 0x8003), p.acks))
     p.message(4, 0x8000, pb((1, 1))); u.aac = b""; p.data(4, 9, b"\1\2\3\4"); talk(u, p); check("a phone that sends samples all the same is heard as well", (u.aac, u.audio[0]) == (b"", b"\1\2\3\4"), (u.aac, u.audio[0]))
     check("and without it, all is as before", told(bluetooth=b"00:11:22:33:44:55", hide_clock=1).told == before)
+    p = told(location=1); check("the car's position is offered when the unit has one", [unpb(s) for f, s in p.services[3][1]] == [[(1, 13)], [(1, 10)], [(1, 1)]], p.services[3])
+    p.open_all(); talk(u, p); where = lambda: [unpb(one(m, 1)) for c, _, i, m in p.got if (c, i) == (3, 0x8003) and one(m, 1) is not None]
+    u.location(488584000, 22945000); talk(u, p); check("not sent before the phone asks", not where(), where())
+    p.message(3, 0x8001, pb((1, 1), (2, 0))); talk(u, p); check("then the last one at once", where() == [[(2, 488584000), (3, 22945000)]] and p.last(3, 0x8002) == [(1, 0)], (where(), p.last(3, 0x8002)))
+    u.location(-338568000, -705000000); talk(u, p); check("and each new one, south and west too", where()[1:] == [[(2, (1 << 64) - 338568000), (3, (1 << 64) - 705000000)]], where())
+    check("the log does not say where", not any("488584" in x or "338568" in x for x in u.lines))
+    p = told(); p.open_all(); p.message(3, 0x8001, pb((1, 1), (2, 0))); u.location(1, 1); talk(u, p); check("not offered: refused, and nothing sent", one(p.last(3, 0x8002), 1) >> 63 == 1 and not where(), p.last(3, 0x8002))
 
     # ---- the letters of the driver display ----
     import re

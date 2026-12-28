@@ -192,6 +192,9 @@ def call(fn, *args):
     before, current = current, gui
     uc.context_restore(gui.ctx)
     for r, v in zip(R, args): uc.reg_write(r, v & 0xFFFFFFFF)
+    if args[4:]:                                       # the rest on the stack
+        sp = (uc.reg_read(UC_ARM_REG_SP) - 4 * len(args)) & ~7; uc.reg_write(UC_ARM_REG_SP, sp)
+        for i, a in enumerate(args[4:]): w32(sp + 4 * i, a)
     uc.reg_write(UC_ARM_REG_LR, BACK | 1)
     in_call = 1
     uc.emu_start(fn, BACK)
@@ -212,6 +215,7 @@ gl_calls = {}
 
 class Car:
     sound_free, second_free, mic_free, listener, hu, night = True, False, True, 0, 0, 0
+    place, place_asked = 0, 0                          # who hears the position; whether it was asked for
     signal, signals = 0, False                         # day or night as the car tells it: 0 not yet, 1 day, 2 night; whether anybody listens
     log, played, mic_open, mic_add, ends = [], {}, 0, [], {}
     mode = 2                                           # of the display; 12: a picture is on the unit's video plane
@@ -739,6 +743,8 @@ def on_call(_uc, at, _size, _):
     elif n == "test_out_close": assert Map.out and Map.by is current; Map.out = 0; Map.log.append("out closed")
     # QtVictoriaIF, AppSettingLib
     elif n.startswith("?GetInstance@QVICIF"): r = 0x7000F100
+    elif n.startswith("?SetOnEventCallback@QVICIFLocation"): Car.place = arg(1); r = 1
+    elif n.startswith("?RequestGNSSData@QVICIFLocation"): Car.place_asked = arg(1); r = 1
     elif n.startswith("?SetOnEventCallback"): Car.listener = arg(1); r = 1
     elif n.startswith("?AddEventCallback@QVICIFHUInfo"): Car.hu = arg(1); r = 1
     elif n.startswith(("?RequestAudioOutputE", "?RequestAudioOutputI", "?RequestAudioInputE")):       # it asks the listener, on the same thread, before it returns
@@ -2745,6 +2751,20 @@ def story_142():
     Plane.old, Plane.at, Plane.goes, Plane.front = True, 0x1B6, True, 1; Plane.regs.update({0x1B6: b, 0x1B7: b}); open(own, "wb").write(struct.pack("<4I", a, b, *Plane.cars))
     start(); place(4); advance(3000)
     check("they are back, and the note is gone", [Plane.regs[0x1B6], Plane.regs[0x1B7]] == Plane.cars and not os.path.exists(own) and "put back: done" in the_log(), (Plane.regs, Plane.cars, the_log()[-900:]))
+
+
+def story_150():
+    """where the car is: the phone is told, the log is not"""
+    start(); place(4); advance(3000); check("the position is asked for", Car.place and Car.place_asked == 1)
+    tell = lambda lat, lon: tell_car(1, round(lon * 3600000), round(lat * 3600000), 0x11, 0x22, 0x33, 0x44, 0, 0, who=Car.place)
+    places = lambda p: [dict(unpb(one(m, 1))) for c, _, k, m in p.got if (c, k) == (3, 0x8003) and one(m, 1) is not None]
+    tell(48.8584, 2.2945); p = new_phone(); plug(p); check("a picture", session(p)); check("the phone is offered it", [(1, 1)] in [unpb(v) for _, v in p.services[3][1]], p.services[3])
+    check("nothing is sent before it asks", not places(p)); p.message(3, 0x8001, pb((1, 1), (2, 0))); advance(200)
+    check("then the last one at once", places(p) == [{2: 488584000, 3: 22945000}], places(p))
+    tell(-33.8568, -70.5); advance(200); q = {k: v - (1 << 64) for k, v in places(p)[-1].items()}; check("south and west", q == {2: -338568000, 3: -705000000}, q)
+    n = len(places(p)); tell(0, 0); tell(91, 0); tell(0, 181); advance(200); check("no place is no place", len(places(p)) == n, places(p)[n:])
+    unplug(); advance(3000); p = new_phone(); plug(p); check("the next session", session(p)); check("it has to ask again", not places(p)); p.message(3, 0x8001, pb((1, 1), (2, 0))); advance(200); check("and is told", len(places(p)) == 1, places(p))
+    t = the_log(); check("the log knows that there is one, not where", "[car] the first position has come" in t and not any(x in t for x in ("488584", "22945", "338568", "705000")), [l for l in t.splitlines() if "488584" in l or "338568" in l])
 
 
 try:

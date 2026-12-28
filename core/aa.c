@@ -19,7 +19,7 @@ enum { M_VERSION = 1, M_VERSION_ANSWER, M_TLS, M_AUTH, M_DISCOVER, M_SERVICES, M
 enum { S_DATA = 0, S_CONFIG_DATA = 1, S_SETUP = 0x8000, S_START, S_STOP, S_CONFIG, S_ACK, S_MIC_ASK, S_MIC_ANSWER, S_VIDEO_ASK, S_VIDEO_FOCUS, S_LAYOUT, S_LAYOUT_PHONE, S_THEME = 0x8011, S_THEME_ANSWER };
 enum { I_REPORT = 0x8001, I_BIND, I_BOUND };
 enum { X_ASK = 0x8001, X_ANSWER, X_BATCH };            /* sensors */
-enum { SENSOR_NIGHT = 10, SENSOR_DRIVING = 13 };
+enum { SENSOR_LOCATION = 1, SENSOR_NIGHT = 10, SENSOR_DRIVING = 13 };
 enum { PLAIN = 1, AAC_ADTS = 4 };                      /* codings of sound */
 
 static const char *message_name(int ch, int control, int id)
@@ -70,6 +70,7 @@ struct aa {
   u32 input_ms; u64 input_now, input_us;               /* the time of touches and keys, see input_time */
   int video_focus, video_started, mic_open, mic_unacked, mic_window, mic_acked;
   int driving, night, want_driving, want_night;
+  int location, want_location, placed, lat, lon;       /* offered; asked for; whether a position has come, and the last one */
   int focus_wanted; u32 focus_at;
   /* time */
   u32 started, heard, pinged, stage_at, summed, mic_at;
@@ -176,7 +177,8 @@ static void post(aa *s, int ch, int flags, int id, const u8 *p, int n)
   s->last = m;
   s->n.queued++;
   note(s, 1, ch, (flags & F_CONTROL) != 0, id);
-  int often = id == I_REPORT || id == S_ACK || id == M_PING || id == M_PONG || (ch == CH_MIC && id == S_DATA);
+  int often = id == I_REPORT || id == S_ACK || id == M_PING || id == M_PONG || (ch == CH_MIC && id == S_DATA)
+           || (ch == CH_SENSOR && id == X_BATCH && n > 0 && p[0] == (SENSOR_LOCATION << 3 | 2));      /* where the car is stays out of the log */
   if (!often) {
     char t[700];
     if (ch == CH_CONTROL && (id == M_TLS || id == M_VERSION)) say(s, AA_DETAIL, "[aa] > %s, %d bytes", message_name(ch, 1, id), n);
@@ -328,8 +330,8 @@ static void send_services(aa *s)
 
   /* sensors */
   pb_init(&w, b, sizeof b);
-  static const int sensors[] = { SENSOR_DRIVING, SENSOR_NIGHT };
-  for (int i = 0; i < 2; i++) { pb_init(&v, b2, sizeof b2); pb_int(&v, 1, sensors[i]); pb_sub(&w, 1, &v); }
+  static const int sensors[] = { SENSOR_DRIVING, SENSOR_NIGHT, SENSOR_LOCATION };
+  for (int i = 0; i < (c->location ? 3 : 2); i++) { pb_init(&v, b2, sizeof b2); pb_int(&v, 1, sensors[i]); pb_sub(&w, 1, &v); }
   add_service(&all, CH_SENSOR, 2, &w);
 
   /* the three sounds. A service names one coding only */
@@ -389,6 +391,17 @@ static void send_sensor(aa *s, int type, int value)
 void aa_driving(aa *s, int bits) { if (s->driving == bits) return; s->driving = bits; say(s, AA_INFO, "[aa] driving restriction %d", bits); if (s->want_driving) send_sensor(s, SENSOR_DRIVING, bits); }
 static void send_layout(aa *s);
 void aa_night(aa *s, int night) { if (s->night == night) return; s->night = night; if (s->want_night) send_sensor(s, SENSOR_NIGHT, night); }      /* the theme follows from aa_tick, see send_layout */
+
+/* latitude and longitude only: how exact it is, the height, the speed and the direction may be left out, and what the car says of them is not known yet */
+static void send_location(aa *s)
+{
+  u8 b[40], b2[32]; pbw w, v;
+  if (!s->ch[CH_SENSOR].open || !s->want_location || !s->placed) return;
+  pb_init(&v, b2, sizeof b2); pb_int(&v, 2, s->lat); pb_int(&v, 3, s->lon);
+  pb_init(&w, b, sizeof b); pb_sub(&w, SENSOR_LOCATION, &v);
+  send_pb(s, CH_SENSOR, X_BATCH, &w);
+}
+void aa_location(aa *s, int lat_e7, int lon_e7) { s->placed = 1; s->lat = lat_e7; s->lon = lon_e7; send_location(s); }
 
 /* ---- messages ---- */
 static void on_control(aa *s, int ch, int id, const u8 *p, u32 n)
@@ -629,9 +642,10 @@ static void on_sensor(aa *s, int id, const u8 *p, u32 n)
   if (id != X_ASK) return;
   int type = (int)pb_get(p, n, 1, 0);
   say(s, AA_INFO, "[aa] sensor %d wanted", type);
-  send_int(s, CH_SENSOR, F_CRYPT, X_ANSWER, 1, type == SENSOR_DRIVING || type == SENSOR_NIGHT ? 0 : -1);
+  send_int(s, CH_SENSOR, F_CRYPT, X_ANSWER, 1, type == SENSOR_DRIVING || type == SENSOR_NIGHT || (type == SENSOR_LOCATION && s->location) ? 0 : -1);
   if (type == SENSOR_DRIVING) { s->want_driving = 1; send_sensor(s, type, s->driving); }
   if (type == SENSOR_NIGHT) { s->want_night = 1; send_sensor(s, type, s->night); }
+  if (type == SENSOR_LOCATION && s->location) { s->want_location = 1; send_location(s); }
 }
 
 static void on_bluetooth(aa *s, int id, const u8 *p, u32 n)
@@ -952,7 +966,7 @@ void aa_start(aa *s, const aa_config *c)
   s->kinds = 0;
   s->map_on = 1; s->map_set = 0; s->map_told = -1;
   s->below = s->below_told = 0; s->layout_at = 0; s->theme_at = s->sent_at = s->video_at = 0;
-  s->video_started = -1; s->mic_open = 0; s->want_driving = s->want_night = 0; s->focus_wanted = 0; s->mic_window = 2; s->lanes[0] = 0; s->exit = s->exit_angle = 0;
+  s->video_started = -1; s->mic_open = 0; s->want_driving = s->want_night = s->want_location = s->placed = 0; s->location = c->location; s->focus_wanted = 0; s->mic_window = 2; s->lanes[0] = 0; s->exit = s->exit_angle = 0;
   for (int i = 0; i < CHANNELS; i++) { s->ch[i].n = 0; s->ch[i].open = s->ch[i].busy = 0; s->session[i] = 0; s->told[i] = 0; }
   memset(&s->n, 0, sizeof s->n); memset(&s->before, 0, sizeof s->before);
   s->started = s->heard = s->summed = s->stage_at = s->input_ms = now;
