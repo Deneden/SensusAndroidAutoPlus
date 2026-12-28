@@ -64,6 +64,20 @@ void car_processes(int all)
   car_stock_app = found;
 }
 
+u32 car_process_id(const char *name)
+{
+  process_entry p;
+  u32 id = 0, many = 0;
+  HANDLE (*snap)(DWORD, DWORD) = __atomic_load_n(&snapshot, __ATOMIC_ACQUIRE);
+  if (!snap || !first || !next) return 0;
+  HANDLE h = snap(2 | 0x40000000, 0);
+  if (h == INVALID_HANDLE_VALUE || !h) return 0;
+  p.size = sizeof p;
+  if (first(h, &p)) do { if (alike(p.exe, name)) { id = p.id; many++; } p.size = sizeof p; } while (next(h, &p));
+  if (snapshot_close) snapshot_close(h); else CloseHandle(h);
+  return many == 1 ? id : 0;
+}
+
 static void modules(void)                              /* where our own DLLs lie: a crash gives only an address */
 {
   static module_entry m;

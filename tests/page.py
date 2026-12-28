@@ -240,6 +240,8 @@ tap(*find("2400 \u00d7 700")); check("opened again it begins with what is there"
 low = rows_of("advancedRows"); check("with all of it, the advanced screen fits", find("Live map") is not None and low <= 56 + 856, low); shot("2-advanced-all"); check("the names there are whole", all(_whole(n) for n in ("Live map", "Roundabouts"))); root.setProperty("advanced", False)
 put(mapSong=1); low = rows_of("driverRows"); check("with all of it, the driver display's page fits above the bar", low <= 56 + 856 - 100, low); shot("2-driver-all"); put(mapSong=0)
 check("their names are whole", all(_whole(n) for n in ("Turn by turn",)))
+check("the head-up display is off as it comes", root.property("hudGuidance") == 0); commands.clear(); tap(*find("Head-up display")); r = list(commands); commands.clear(); check("switched on: command 29", r == [(29, 1)], r)
+c = root.property("turnCard"); root.setProperty("turnCard", 0); put(mapSong=1); low = rows_of("driverRows"); check("and with our turn card and its transparency the page fits too", find("Transparency") is not None and low <= 56 + 856 - 100 - 8, low); shot("2-driver-ours"); root.setProperty("turnCard", c); put(mapSong=0)
 root.setProperty("mapArea", 0); root.setProperty("mapWidth", 0); root.setProperty("mapHeight", 0); shot("2-driver")
 put(map=0, oldUnit=1, connected=1); view.grabWindow(); commands.clear(); flip_maps(); shot("2-settings-weak"); check("an IHU 3.0: a warning first", not commands and ask() == 3 and find("This head unit lacks power") is not None, (commands, ask()))
 tap(*find("Cancel")); check("cancelled: it stays off", not commands and ask() == 0, commands)

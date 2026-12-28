@@ -102,6 +102,7 @@ Item {
     property int mapWidth: 0                        // the live map's picture in a size of its own, for a driver display theme that shows more; 0: 640x480
     property int mapHeight: 0
     property int turnCard: 1                        // the next turn on the live map: 0 our card, 1 the one the phone draws itself
+    property int hudGuidance: 0                     // 1: the next turn on the windscreen's head-up display, in a car that has one
     property int carPosition: 0                     // 1: the phone is offered the position from the car's own GPS; not on an IHU 3.0
     property int turnPictures: 1                    // 1: a roundabout is shown with the navigation app's own picture
     property int voiceVolume: 175                   // how loud directions and the assistant are beside the music, in percent of how the phone sends them
@@ -373,6 +374,7 @@ Item {
                     objectName: "turnCard"; visible: rows.mapped; width: parent.width; height: 88
                     Choice { width: parent.width; height: 88; name: "Turn by turn"; values: [0, 1]; texts: ["Ours", "App's"]; now: plane.turnCard; onPicked: plane.command(25, value) }
                 }
+                Flip { objectName: "hudGuidance"; width: parent.width; height: 100; name: "Head-up display"; hint: "The next turn, in a car that has one"; now: plane.hudGuidance; onPicked: plane.command(29, value) }
             }
         }
 

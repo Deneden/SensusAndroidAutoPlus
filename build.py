@@ -24,6 +24,7 @@ import toolchain  # noqa: E402
 SDK, OUT, SRC, CORE, BR = (os.path.join(HERE, *p) for p in (("ihu", "openihu"), ("build",), ("src",), ("core",), ("third_party", "bearssl")))
 CONF = manifest.read_conf(os.path.join(HERE, "app.conf"))
 SERVICE = "AAProdigyService.exe"
+HUD = "AAProdigyHud.dll"                                # what src/hud.c has the car's DIMManager.exe load, see hud/helper.c
 # BearSSL without anything of the operating system: the random numbers come from src/session.c, and there is no clock
 BR_FLAGS = "-w -DBR_USE_WIN32_RAND=0 -DBR_USE_WIN32_TIME=0 -DBR_USE_UNIX_TIME=0 -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -DBR_LE_UNALIGNED=0 -DBR_BE_UNALIGNED=0".split()
 
@@ -44,7 +45,7 @@ def ffmpeg_sources(arm):
 
 def compile_all(jobs):
     """[(command, source, object, theirs)]: several at a time, if older than any source"""
-    own = [f for d in ("src", "ihu", "core") for f in glob.glob(os.path.join(HERE, d, "**", "*.*"), recursive=True) if f.endswith((".h", ".py", ".spec", ".imports"))]
+    own = [f for d in ("src", "ihu", "core", "hud") for f in glob.glob(os.path.join(HERE, d, "**", "*.*"), recursive=True) if f.endswith((".h", ".py", ".spec", ".imports"))]
     build = max(os.path.getmtime(f) for f in glob.glob(os.path.join(HERE, "ihu", "*.py")) + glob.glob(os.path.join(FF_PORT, "**", "*.h"), recursive=True) + [__file__])
     newest = max(max(map(os.path.getmtime, own)), build, os.path.getmtime(os.path.join(HERE, "app.conf")))
     todo = [j for j in jobs if not os.path.isfile(j[2]) or os.path.getmtime(j[2]) < max(build if j[3] else newest, os.path.getmtime(j[1]))]
@@ -89,7 +90,11 @@ def program(test=False):
     # the service: one file of its own, and the core's small helpers
     mine = [(tc.cc + tc.cflags + inc + names + ["-Wall", "-Wextra"], os.path.join(HERE, "service", "service.c"), obj("service.c", "service"), False)]
     os.makedirs(os.path.join(out, "service"), exist_ok=True)
+    os.makedirs(os.path.join(out, "hud"), exist_ok=True)
+    helper = [obj("helper.c", "hud"), obj("guard.s", "hud")]
+    mine += [(tc.cc + tc.cflags + inc + ["-Wall", "-Wextra"], os.path.join(HERE, "hud", "helper.c"), helper[0], False), (tc.cc, os.path.join(HERE, "hud", "guard.s"), helper[1], False)]
     compile_all(jobs + mine)
+    tc.link(HUD, helper, ["coredll"], "hud_arm_entry")
     service = tc.link(SERVICE, [mine[0][2], obj(os.path.join(CORE, "util.c"))], ["coredll"])
     return tc.link(CONF["ViewProcess"], [j[2] for j in jobs], ["coredll", "qt"]), service
 
@@ -101,7 +106,7 @@ def package(old=False):
     pkg = os.path.join(OUT, "pkg-3.0" if old else "pkg")
     shutil.rmtree(pkg, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "qml"), os.path.join(pkg, "qml"))
-    for f in glob.glob(os.path.join(HERE, "assets", "*.png")) + [exe] + [service] * old + [os.path.join(HERE, "LICENSE"), os.path.join(HERE, "THIRD-PARTY.md"), os.path.join(HERE, "assets", "letters-ja.bin")]:
+    for f in glob.glob(os.path.join(HERE, "assets", "*.png")) + [exe, os.path.join(OUT, "ihu", HUD)] + [service] * old + [os.path.join(HERE, "LICENSE"), os.path.join(HERE, "THIRD-PARTY.md"), os.path.join(HERE, "assets", "letters-ja.bin")]:
         shutil.copy(f, pkg)
     for f in ("default-cert.pem", "default-key.pem"):    # the built-in head unit identity (aasdk's public pair), so the app works with nothing from the user
         shutil.copy(os.path.join(HERE, "assets", f), pkg)

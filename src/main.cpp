@@ -74,6 +74,8 @@ extern "C" int ihu_main(void)
   sound_start();
   guide_check();
   guide_start();
+  hud_check();
+  hud_start();
   mic_start();
   wheel_start();
   usb_start();
@@ -86,6 +88,7 @@ extern "C" int ihu_main(void)
   sound_quiet();
   mic_open(0);
   guide_end();
+  hud_end();
   map_end();
   cluster_end(1000);                                       /* the driver display is given back by the thread that has it */
   video_end(2500);
