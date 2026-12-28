@@ -108,8 +108,9 @@ static void on_aac(void *c, const u8 *p, u32 n) { (void)c; sound_aac(p, n); }
 
 static int turn_ours, turn_refused, turn_proven;                    /* the next turn on the driver display's map is ours to show; the phone would not have it */
 int session_turn_ours(void) { return turn_ours; }
-static volatile int map_low;
-int session_map_low(void) { return map_low && !map_over; }
+static volatile int map_low;                           /* 1: this phone keeps its map above the song's place; -1: there is no room for the song at all; 0: it was not asked to */
+int session_map_low(void) { return map_low > 0 && !map_over; }
+int session_song_fits(void) { return map_low >= 0 && !map_over; }      /* Music switched on in a session that began without it: the song is there at once, over the map's lower edge, and from the next connection on the map is above it */
 int session_map_light(void) { return g_set.map_theme ? g_set.map_theme == 1 : !at_night; }
 
 static void on_event(void *c, int e, int a, int b, const char *t)
@@ -343,7 +344,7 @@ void session_open(int wireless)
     if (t_ours) { if (c.map_edge_top < card) c.map_edge_top = card; c.protocol = 43; }      /* the lowest that leaves the card out. From 5.0 on other things change as well */
     else if (c.protocol < 6) c.protocol = 6;           /* 1.1 knows nothing of displays; aasdk, which has their fields, asks for 1.6 */
   }
-  map_low = song;
+  map_low = song ? 1 : g_set.map_song && wide ? -1 : 0;
   aac_asked = c.aac = wireless && g_set.wifi_aac && !aac_refused;
   c.sound_ahead = wireless ? 16 : 0;
   c.location = g_set.car_position && !old_unit();      /* only if it is wanted, and only seen on a 3.2 */

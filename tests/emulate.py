@@ -1031,7 +1031,7 @@ def start(state=3, new=False):
     global layout, gui
     if not new:                                          # the stories are told with turn by turn and roundabouts ours, as before 3.4.11: a unit that has had its new values
         os.makedirs(DATA, exist_ok=True); f = os.path.join(DATA, "settings.txt"); t = open(f, newline="").read() if os.path.exists(f) else ""
-        if "defaults" not in t: open(f, "w", newline="").write(t + "defaults = 1\r\n")
+        if "defaults" not in t: open(f, "w", newline="").write(t + "defaults = 2\r\n")
     layout = (8, 320, 748, 576, 8, 499, 3) if state == 3 else (0, 0, 0, 0, 0, 0, state)
     cmd = alloc(256); wput(cmd, '0x00000004 0x000000da "" "" 0:3:1:0:0x0a:2')
     gui = Thread(base + entry, (1, 0, cmd), "GUI"); all_threads.append(gui)
@@ -1914,7 +1914,7 @@ def live_map(part):
             route(False); advance(300); draw(500); check("the route ends: the map alone", colours(Plane.frames[-1][1]) and near(seen(Plane.frames[-1][1])(120, 40), seen(Plane.frames[-1][1])(120, 60)))
             check("the picture on the big screen is asked for as before", dict(unpb(one(p.services[1][1], 4)))[1] == 2)
             song(); draw(500); check("a song is not shown on the map unless it is asked for", colours(Plane.frames[-1][1]))
-            emit("command(int,int)", 26, 1); emit("command(int,int)", 6, 2); advance(2300); check("music on the map: kept", "map_song = 1" in open(os.path.join(DATA, "settings.txt")).read() and props["mapSong"] == 1)
+            emit("command(int,int)", 26, 1); emit("command(int,int)", 6, 2); advance(2300); check("music on the map: kept", "map_song = 1" in open(os.path.join(DATA, "settings.txt")).read() and props["mapSong"] == 1); draw(800); check("and the song is there at once, over the map's lower edge: no new connection for it", not colours(Plane.frames[-1][1]) and "the song is below the map" in the_log(), the_log()[-300:])
             unplug(); advance(3000); p = connect(); check("the phone keeps to the part between the turn and the song", room()[0] == {1: 120, 2: 212, 3: 96, 4: 96}, room())
             begin(); draw(800); check("nothing plays: the whole map", colours(Plane.frames[-1][1]))
             b = io.BytesIO(); Image.new("RGB", (256, 256), (10, 200, 30)).save(b, "PNG"); p.message(10, 0x8003, pb((1, "One"), (2, "Band"), (3, "Album"), (4, b.getvalue()))); draw(1200)
@@ -2404,17 +2404,19 @@ def story_145():
     """turn by turn and roundabouts are the navigation app's own as it comes: on a new unit, and once on one that has its settings from before"""
     start(new=True); place(4); advance(2500)
     check("a new unit: the app's card, the app's picture of a roundabout, the live map standard", (props["turnCard"], props["turnPictures"], props["mapArea"]) == (1, 1, 0), (props["turnCard"], props["turnPictures"], props["mapArea"]))
+    check("and the picture upright, 720x1280", props["resolution"] == 1280 and "the picture is upright from now on" in the_log(), props["resolution"])
     p = new_phone(); plug(p); check("up", session(p)); asked = dict(p.services[9][1])
     check("the phone is asked for 1.6, where it draws its own card, and for pictures of the turns", p.asked == 6 and asked[2] == 1, (p.asked, asked)); unplug(); advance(2500)
 
 
 def story_146():
     """a unit with settings from before 3.4.11: they are set once, said in the log and saved; after that they are the user's"""
-    os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("map_card = 0\r\nturn_pictures = 0\r\nlive_map_area = 2\r\nvoice_volume = 120\r\n")
+    os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("map_card = 0\r\nturn_pictures = 0\r\nlive_map_area = 2\r\nvoice_volume = 120\r\nresolution = 1080\r\n")
     start(new=True); place(4); advance(2500); t = open(os.path.join(DATA, "settings.txt")).read()
     check("set once", (props["turnCard"], props["turnPictures"], props["mapArea"]) == (1, 1, 0) and "the navigation app's own from now on" in the_log(), (props["turnCard"], props["turnPictures"], props["mapArea"]))
-    check("saved, with the mark that it is done, and nothing else touched", all(x in t for x in ("map_card = 1", "turn_pictures = 1", "live_map_area = 0", "defaults = 1", "voice_volume = 120")), t)
-    emit("command(int,int)", 25, 0); advance(1700); t = open(os.path.join(DATA, "settings.txt")).read(); check("ours again, if the user wants it: kept with the mark", "map_card = 0" in t and "defaults = 1" in t, t)
+    check("saved, with the mark that it is done, and nothing else touched", all(x in t for x in ("map_card = 1", "turn_pictures = 1", "live_map_area = 0", "defaults = 2", "voice_volume = 120")), t)
+    check("a resolution the user chose is not made upright", "resolution = 1080" in t and "portrait = 0" in t and props["resolution"] == 1080 and "upright from now on" not in the_log(), props["resolution"])
+    emit("command(int,int)", 25, 0); advance(1700); t = open(os.path.join(DATA, "settings.txt")).read(); check("ours again, if the user wants it: kept with the mark", "map_card = 0" in t and "defaults = 2" in t, t)
 
 
 def story_144():

@@ -84,6 +84,12 @@ void settings_load(void)
     LOG("[settings] turn by turn and roundabouts are the navigation app's own from now on, the live map standard: set once, and to be changed on the Advanced screen");
     if (had) settings_save();
   }
+  if (g_set.defaults < 2) {                            /* once more: who still has the picture as it came, 720p lying, gets the upright one, of which more fits this screen. Any other choice is the user's
+                                                          and stays. Not on an IHU 3.0, which has the one size. A phone that sends no upright picture gets the lying one again, see session_smaller */
+    if (g_set.resolution == 720 && !g_set.portrait && !ihu30()) { g_set.portrait = 1; LOG("[settings] the picture is upright from now on, 720x1280: set once, and to be changed under Resolution"); }
+    g_set.defaults = 2;
+    if (had) settings_save();
+  }
 }
 
 void settings_save(void)
