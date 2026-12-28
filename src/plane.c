@@ -58,6 +58,7 @@ static u8 *mem[2];
 static u32 *copy[2];                                   /* what is in mem, in memory that is quick to read. 0: there was none left, all is written every time */
 static int filled[2];                                  /* copy says what is there */
 static struct { u32 n, waited, helped, ms, cpu; } cost;    /* since the last line in the log: pictures, ms before the buffer was free, stripes of rows by the second painter, ms of painting, and ms the processor worked at it */
+static struct { u32 line[W] __attribute__((aligned(64))), wide[1936] __attribute__((aligned(64))); u32 put, left, near; } desk[2];      /* one for each who paints; the memory is slow to write in small pieces */
 static u32 phys[2], cars[2];                           /* ours, and the car's */
 static volatile int ours;                              /* the display may be reading our memory */
 static volatile int changing;                          /* between the last look at `stop` and the end of the write */
@@ -426,6 +427,7 @@ static void quickest(int i)
     LOG("[plane] faster map: the unit %s, error %u", !set ? "does not know the call" : took ? "takes it" : "refuses", took ? 0 : GetLastError());
   }
   if (!i) try_ways(mem[i], (const u8 *)test_row, g_set.map_fast ? "our buffer, faster map on" : "our buffer");
+  if ((size_t)mem[i] & 63) store_now = 0;              /* the quick ways need both on 64 bytes */
 }
 
 static int open_it(void)
@@ -456,14 +458,15 @@ static int open_it(void)
     if (!view_open[i] || !writable((u8 *)(size_t)at)) return refuse("a buffer is not all there", phys[i], at);
     mem[i] = (u8 *)(size_t)at;
     copy[i] = ihu_alloc(BYTES); filled[i] = 0;
-    if (on_30()) quickest(i);
   }
   if (!apart(phys[0], phys[1]) || !apart(phys[0], a) || !apart(phys[0], b) || !apart(phys[1], a) || !apart(phys[1], b)) return refuse("our memory is not our own", phys[0], phys[1]);
   LOG("[plane] ours are %x and %x", phys[0], phys[1]);
+  if (on_30()) for (int i = 0; i < 2; i++) quickest(i);      /* only now: before, it is not certain that nobody else has this memory */
   own_file(w);
   u32 both[4] = { phys[0], phys[1], cars[0], cars[1] };
   if (!keep(w, both, on_30() ? 16 : 8)) { DeleteFileW(w); return refuse("no note of it can be kept on the disk", 0, 0); }
   frames = taken = slowest = taken_row = 0; next = 0; last_at = GetTickCount() - REST; memset(&cost, 0, sizeof cost);
+  for (int i = 0; i < 2; i++) desk[i].put = desk[i].left = desk[i].near = 0;
   if (on_30()) bands_open();
   return 1;
 }
@@ -487,7 +490,6 @@ static struct {                                        /* one picture on its way
   u32 frame;
 } job;
 static u16 from_x[W];                                  /* which of its points each point of the plane shows */
-static struct { u32 line[W] __attribute__((aligned(64))), wide[1936] __attribute__((aligned(64))); u32 put, left, near; } desk[2];      /* one for each who paints; the memory is slow to write in small pieces */
 static void paint_rows(int who, int first, int end)
 {
   const cluster_picture *p = job.p;

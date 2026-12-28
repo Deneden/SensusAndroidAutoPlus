@@ -7,7 +7,7 @@ enum { NONE, OFFERED, TAKEN, STRIPE = 16 };
 static volatile int offer, at;                         /* at: the next row that nobody has */
 static int rows;
 static void (*work)(int who, int from, int to);
-static HANDLE go, done;
+static HANDLE go, done, second;
 static int tried;
 
 static u32 stripes(int who)
@@ -35,7 +35,7 @@ int bands_open(void)                                   /* once, and never closed
   if (tried) return go != 0;
   tried = 1;
   go = CreateEventW(0, 0, 0, 0); done = CreateEventW(0, 0, 0, 0);
-  if (go && done && thread_start("map's second painter", helper, 0, 64 * 1024, 252)) return 1;      /* as the one it helps */
+  if (go && done && (second = thread_start("map's second painter", helper, 0, 64 * 1024, 252))) return 1;      /* as the one it helps */
   LOGE("[bands] no second painter: one paints all of it");
   if (go) CloseHandle(go);
   if (done) CloseHandle(done);
@@ -51,7 +51,12 @@ u32 bands_paint(void (*fn)(int who, int from, int to), int n)      /* one asks a
   if (go) { offer = OFFERED; __sync_synchronize(); SetEvent(go); }
   mine = stripes(0);
   if (go && !__sync_bool_compare_and_swap(&offer, OFFERED, NONE)) {
-    WaitForSingleObject(done, INFINITE);               /* it is at its last rows, which must not be let go under it: no way out before */
+    while (WaitForSingleObject(done, 100)) {           /* it is at its last rows, which must not be let go under it: no way out before. Only if it has died: it touches nothing any more */
+      if (WaitForSingleObject(second, 0)) continue;
+      LOGE("[bands] the second painter has died: one paints all of it from now on");
+      go = 0;
+      break;
+    }
     offer = NONE;
   }
   __sync_synchronize();

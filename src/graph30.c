@@ -470,11 +470,11 @@ static int passed_over(int known)                      /* the decoder's thread; 
   line.apart++;
   if (line.taken < FIRST) return 0;
   if (known) {
-    u32 behind = dec_in - dec_out + whole;
+    int behind = (int)(dec_in - dec_out + whole);      /* below 0 for a moment, when pace_idle puts the count right just as one comes out */
     if (behind <= BEHIND) line.vain = 0;
     else if (!late && line.apart >= APART) {
       if (line.vain++ < VAIN) late = 1;
-      else { pace_lost = 1; LOG("[pace] %u passed over and still %u seem to wait: the count is not believed until the next pause", VAIN, behind); }
+      else { pace_lost = 1; LOG("[pace] %u passed over and still %d seem to wait: the count is not believed until the next pause", VAIN, behind); }
     }
   }
   if (late) line.apart = 0;
