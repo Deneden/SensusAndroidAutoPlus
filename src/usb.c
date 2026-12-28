@@ -340,7 +340,7 @@ static DWORD writer(void *unused)
         /* a phone whose Android Auto has not started yet does not take anything: give it time at the start, not later */
         if (++bad > 3 && GetTickCount() - since > (session_stage() <= AA_VERSION ? 20000u : 4000u)) { stuck = 1; session_drop("the phone takes no data"); break; }
         if (air ? gone : !cable()) { session_drop(air ? "the Wi-Fi connection has broken" : "the phone was unplugged"); break; }
-        if (!air) Sleep(50);
+        Sleep(air ? 5 : 50);                         /* through the air too: a socket that takes nothing for a moment must not have this thread turn at full speed */
       }
     }
     __atomic_store_n(&writing, 0, __ATOMIC_SEQ_CST);

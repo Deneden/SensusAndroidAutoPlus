@@ -202,6 +202,7 @@ def call(fn, *args):
 # ---- the stand-ins ----
 files, events, next_handle, locks, last_error = {}, {}, 100, {}, 0
 props, links, timers, full_asked, drawn, updates, tiles = {}, {}, {}, [], {}, 0, []
+sub_rows = []                                        # every glTexSubImage2D: the texture, its first row, how many
 layout = (0, 0, 0, 0, 0, 0, 0)
 resume, clock_ahead = 0x32F300, 0                      # by the car or not is the lowest byte, as seen in a car; how far the clock has run ahead of the ticks, in s
 mutexes = {}
@@ -277,8 +278,14 @@ FIND_NAME = 40                                         # Windows CE has dwOID in
 black_from = 0                                         # what a phone does with the part of the small view that is hidden
 
 
+still = None                                           # (m, top, bottom): the decoder's next pictures are picture m again, but for these rows of brightness
 def picture(n, w, h, row, rows):
     """what the decoder makes of the n-th picture: every point tells where it is"""
+    if still:
+        m, top, bottom = still; ya, ua = picture_plain(m, w, h, row, rows); yb, ub = picture_plain(n, w, h, row, rows)
+        return ya[:top * row] + yb[top * row:bottom * row] + ya[bottom * row:], ua[:top // 2 * row] + ub[top // 2 * row:bottom // 2 * row] + ua[bottom // 2 * row:]
+    return picture_plain(n, w, h, row, rows)
+def picture_plain(n, w, h, row, rows):
     y = bytearray(row * rows)
     line = bytes((x * 3 + 7 * n) & 255 for x in range(row))
     if black_from: h = black_from; y[row * h:] = b"\x10" * (len(y) - row * h)
@@ -657,7 +664,10 @@ def on_call(_uc, at, _size, _):
         elif n == "glGenTextures": w32(arg(1), 11, 12)
         elif n == "glBindTexture": drawn["bound"] = arg(1)
         elif n == "glTexImage2D": drawn[drawn["bound"]] = (arg(3), arg(4), arg(6), bytes(uc.mem_read(arg(8), arg(3) * arg(4) * (2 if arg(6) == 0x190A else 1))))
-        elif n == "glTexSubImage2D": drawn[drawn["bound"]] = (arg(4), arg(5), arg(6), bytes(uc.mem_read(arg(8), arg(4) * arg(5) * (2 if arg(6) == 0x190A else 1))))
+        elif n == "glTexSubImage2D":                       # rows of the texture that is there: what the test looks at is the whole of it, as OpenGL would hold it
+            k = 2 if arg(6) == 0x190A else 1; part = bytes(uc.mem_read(arg(8), arg(4) * arg(5) * k)); old = drawn.get(drawn["bound"]); sub_rows.append((drawn["bound"], arg(3), arg(5)))
+            if old and (arg(2), arg(4), arg(6)) == (0, old[0], old[2]) and arg(3) + arg(5) <= old[1]: drawn[drawn["bound"]] = (old[0], old[1], old[2], old[3][:arg(3) * old[0] * k] + part + old[3][(arg(3) + arg(5)) * old[0] * k:])
+            else: drawn[drawn["bound"]] = (arg(4), arg(5), arg(6), part)
         elif n == "glViewport": drawn["last"] = tuple(arg(i) for i in range(4))
         elif n == "glDrawArrays": drawn["at"] = drawn["last"]; drawn["mixed"] = drawn.get("mix") if drawn.get("blend") else None
     # sound: played at the speed of the clock
@@ -1045,6 +1055,13 @@ def story_1():
     check("the part between the margins fills the full screen", drawn.get("at") == (10, 1024 - 56 - 856, 748, 856), drawn.get("at"))
     check("point for point", drawn[11] == (628, 720, 0x1909, y) and drawn[12] == (314, 360, 0x190A, uv), {k: v[:3] for k, v in drawn.items() if k in (11, 12)})
     check("the page makes room", props["projecting"] == 1)
+    global still                                         # a picture is given to OpenGL only in the rows that are other than before
+    still = (Decoder.pictures - 1, 0, 0); sub_rows.clear(); video(p, 1, 2000); advance(300)
+    check("the same picture once more: nothing of it is given to OpenGL anew, and it stays whole", not sub_rows and drawn[11] == (628, 720, 0x1909, y) and Decoder.pictures == 2, (sub_rows, Decoder.pictures))
+    still = (0, 100, 140); video(p, 2, 2000); advance(300); y2, uv2 = expected(2, 1280, 720, 1280, 736, 326, 628)
+    check("one that differs in forty rows: those and no others, the brightness and the colours", sorted(sub_rows) == [(11, 100, 40), (12, 50, 20)], sub_rows)
+    check("and the textures hold all of it", drawn[11] == (628, 720, 0x1909, y2) and drawn[12] == (314, 360, 0x190A, uv2))
+    still = None; sub_rows.clear(); video(p, 3, 2000); advance(300); check("another picture altogether: all of it", sorted(sub_rows) == [(11, 0, 720), (12, 0, 360)], sub_rows)
     # 10 seconds of pictures, music and the phone's clock
     i, music, t0 = 0, rnd.randbytes(1920 * 4), now
     p.message(0, 18, pb((1, 1))); until(lambda: p.last(0, 19)); check("music: the car gives its sound", p.last(0, 19) == [(1, 1), (2, 0)])

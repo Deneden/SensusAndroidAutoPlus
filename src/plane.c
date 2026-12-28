@@ -277,9 +277,11 @@ static int find_registers(u32 oa, u32 ob, u32 a, u32 b)
   if (!on_30() || (holds(FIRST, a, b) && holds(SECOND, a, b)) || (holds(FIRST, oa, ob) && holds(SECOND, oa, ob))) return 1;
   for (u32 r = 0x100; r < ORDER; r++) {
     u32 v = 0, w = 0;
-    if (!read_register(r, &v) || (v != a && v != b)) continue;
+    if (!read_register(r, &v) || !v) continue;
+    int old = oa && ob && (v == oa || v == ob);       /* what a run that died has left there: its own, the same in both while it drew */
+    if (v != a && v != b && !old) continue;
     LOG("[plane] register %x holds %x", r, v);
-    if (read_register(r + 1, &w) && w != v && (w == a || w == b)) { if (!pairs++) { FIRST = r; SECOND = r + 1; } }
+    if (read_register(r + 1, &w) && w && (old ? w == oa || w == ob : w != v && (w == a || w == b))) { if (!pairs++) { FIRST = r; SECOND = r + 1; } }
   }
   LOG("[plane] the car's %x and %x are in %d pairs of registers, the first is %x", a, b, pairs, FIRST);
   return pairs == 1;
@@ -345,7 +347,7 @@ static void let_go(void)                               /* the car's addresses fi
     DeleteFileW(w);
     __sync_synchronize();
     ours = 0;                                          /* last: map_end waits for it */
-  }
+  } else { own_file(w); DeleteFileW(w); }              /* the note of a start that never put our memory on the display */
   for (int i = 1; i >= 0; i--) {
     if (view_open[i]) f.view_close(window[i].body);
     if (view_built[i]) f.view_end(window[i].body);
@@ -446,12 +448,14 @@ static void paint(int k, const cluster_picture *p, int turn)       /* the W x H 
     ox = (W - fit_dw) / 2; oy = (H - fit_dh) / 2;
     n = (pw + odd + 15) & ~15;                         /* rows are converted sixteen points at a time */
     if (left + n > p->w) n = (p->w - left) & ~15;
+    if (n < 16) n = 16;                                /* plane_draw takes nothing narrower than 64 */
   }
   u8 *to = mem[k];
   u32 *was = copy[k];
   int dim = 256;                                       /* day<->night: dip through black. 256: full, 0: black */
   if (fade_start) {
     u32 e = GetTickCount() - fade_start; int half = FADE / 2;
+    if ((int)e < 0) e = 0;                             /* the start is made odd, so it can lie a millisecond ahead */
     if (e >= FADE) fade_start = 0; else { int d = (int)e - half; dim = (d < 0 ? -d : d) * 256 / half; }
   }
   static u32 look_in[2];                               /* how our own rows look in each buffer; 0: not known */
@@ -500,6 +504,7 @@ int plane_draw(const cluster_picture *p, int turn)     /* 0: it does not work, n
   u32 a = 0, b = 0, order = 0, t = GetTickCount();
   if (hold || state < 0) return 0;
   if (stop) return ours ? give_up("the program ends, or something in it has crashed", 0, 0) : 0;
+  if (!p || !p->y || !p->u || !p->v || p->w < 64 || p->h < 64 || p->y_row < p->w || p->uv_row < p->w / 2) return 0;      /* nothing that can be drawn, whatever size is asked for */
   { int pw, ph; if (!session_map_size(&pw, &ph) && (p->w < W || p->h < H)) return 0; }
   if (!state) {
     state = open_it() ? 1 : -1;
@@ -539,7 +544,7 @@ int plane_draw(const cluster_picture *p, int turn)     /* 0: it does not work, n
     if ((order & PLACE) && !on_30()) return give_up("another plane has the map's place", order, 0);
     uncovered = 1;
     if (!cars_own(&a, &b, 1)) return give_up("the plane cannot be shown", a, b);
-    if (on_30() && read_register(ORDER, &a) && (a & PLACE) != OURS) { no_order = 1; LOG("[plane] the order of the planes reads %x, then %x: it is not looked at", order, a); }
+    if (on_30() && read_register(ORDER, &a) && (a & PLACE) != OURS) { no_order = 1; uncovered = 0; LOG("[plane] the order of the planes reads %x, then %x: it is not looked at", order, a); }
   }
   t = last_at - t;
   if (t > slowest) slowest = t;

@@ -210,7 +210,7 @@ void cluster_start(int width, int height, int x, int y, int w, int h)
   if (!work) {
     lock_init(&lk);
     work = CreateEventW(0, 0, 0, 0);
-    thread_start("driver display's map", cluster_thread, 0, 256 * 1024, 252);     /* the main picture's have 246, the window 251 */
+    if (!work || !thread_start("driver display's map", cluster_thread, 0, 256 * 1024, 252)) { LOGE("[cluster] no thread for the driver display's map"); if (work) CloseHandle(work); work = 0; return; }     /* the main picture's have 246, the window 251 */
   }
   lock_in(&lk);
   crop.x = x; crop.y = y; crop.w = w; crop.h = h;

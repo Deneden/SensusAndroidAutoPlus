@@ -104,7 +104,7 @@ public:
   QQuickView *const view;
 
   AutoShell(QQuickView *v, QIVIBuiltInSystemUI *ui)
-    : QObject(0), view(v), sysui(ui), timer(0), ticks(0), changing(false), allowed(false), loaded(false), frames(0), blank(0), beat(0), beats(0), seen(0),
+    : QObject(0), view(v), sysui(ui), timer(0), ticks(0), changing(false), allowed(false), loaded(false), frames(0), blank(0), beat(0), quick(0), beats(0), seen(0),
       described(0), told_keys(0), logs_seen(~0u), pressed(0), touches(false), mouse_only(-1), shown(-1), told_size(0), plane_rows(0), pages(0), top(0), smaller(false), last(), said(),
       by_car(false), done(false), opened(false), at(0), at_since(0), since(0), last_ask(0), asked_closed(0), asked_open(0), born(GetTickCount()), tick(born), clock(wall()) { }
 
@@ -331,6 +331,7 @@ protected:
   /* right after a change the unit may not have settled the place yet: ask again for six seconds */
   void timerEvent(QTimerEvent *e) override
   {
+    if (e->timerId() == quick) { onPicture(); return; }
     if (e->timerId() == beat) { onBeat(); return; }
     applyLayout();
     /* shown for two seconds and nothing drawn: the window is hidden and shown again, which brought the first frame of Homebrew's early versions */
@@ -346,9 +347,18 @@ protected:
 
 private:
   /* fifty times a second: a new picture of the phone is reason to draw the window again */
-  void onBeat()
+  /* while the phone's picture is shown, two hundred times a second and to the millisecond: a picture waits 5 ms for the window at most, not 20,
+   * and sixty of them a second can be shown. The beat of 20 ms, a coarse one, let through fifty at best */
+  void onPicture()
   {
     if (allowed && shown == 1 && seen != video_pictures) { seen = video_pictures; view->quickWindow()->update(); }
+  }
+  void onBeat()
+  {
+    bool fast = allowed && shown == 1;
+    if (fast && !quick) quick = startTimer(5, Qt::PreciseTimer);
+    else if (!fast && quick) { killTimer(quick); quick = 0; }
+    onPicture();
     session_touch_tick();
     words_beat();
     if (beats % 10 == 0) news();
@@ -475,6 +485,7 @@ private:
   bool changing, allowed, loaded;
   unsigned frames, blank;
   int beat;                                            /* the timer of onBeat */
+  int quick;                                           /* the timer of onPicture, 0: not running */
   unsigned beats, seen;
   int described;                                       /* the tile: 0 to be given, 1 name and picture, 2 empty */
   unsigned told_keys, logs_seen;

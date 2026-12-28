@@ -39,6 +39,7 @@ static int state;                                      /* 0 not set up, 1 ready,
 static unsigned program[2], texture[2];                /* the second leaves the holes out */
 static int at_part[2], at_hole[3];
 static int tex_w, tex_h;
+static u32 tex_seq;                                    /* the number of the picture that is in the textures */
 volatile unsigned screen_drawn;
 
 int screen_start(void)
@@ -140,7 +141,7 @@ void screen_draw(void)
 {
   static const float corners[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
   static const unsigned switches[] = { BLEND, DEPTH, SCISSOR, CULL, STENCIL };
-  static u32 told, slow;
+  static u32 told, slow, rows_given, rows_all;
   int fresh = 0, x = 0, y = 0, w = 0, h = 0, sh = 10000, r = 0, h0 = 0, h1 = 0, h2 = 0, h3 = 0;
   int cw = 0, ch = 0, view[4], prog, buffer, unit, bound, bound1, attrib, align, mix[4], ok = 0;
   for (int tries = 0; tries < 4; tries++) {
@@ -194,15 +195,21 @@ void screen_draw(void)
       glEnable(BLEND);
     }
     glPixelStorei(ALIGNMENT, 4);
-    int news = cw != tex_w || ch != tex_h;
+    int news = cw != tex_w || ch != tex_h, top = 0, bottom = ch;
+    u32 seq = 0;
+    if (!video_rows(news ? 0 : tex_seq, &seq, &top, &bottom) || bottom > ch) { top = 0; bottom = ch; }      /* only the rows that are other than what the textures hold */
+    int ctop = top / 2, cbottom = (bottom + 1) / 2;
+    if (cbottom > ch / 2) cbottom = ch / 2;
     glActiveTexture(TEXTURE0 + 1);
     glBindTexture(TEXTURE_2D, texture[1]);
     if (news) glTexImage2D(TEXTURE_2D, 0, LUMINANCE_ALPHA, cw / 2, ch / 2, 0, LUMINANCE_ALPHA, UNSIGNED_BYTE, uv);
-    else if (fresh) glTexSubImage2D(TEXTURE_2D, 0, 0, 0, cw / 2, ch / 2, LUMINANCE_ALPHA, UNSIGNED_BYTE, uv);
+    else if (ctop < cbottom) glTexSubImage2D(TEXTURE_2D, 0, 0, ctop, cw / 2, cbottom - ctop, LUMINANCE_ALPHA, UNSIGNED_BYTE, uv + (size_t)ctop * (size_t)(cw / 2) * 2);
     glActiveTexture(TEXTURE0);
     glBindTexture(TEXTURE_2D, texture[0]);
     if (news) glTexImage2D(TEXTURE_2D, 0, LUMINANCE, cw, ch, 0, LUMINANCE, UNSIGNED_BYTE, luma);
-    else if (fresh) glTexSubImage2D(TEXTURE_2D, 0, 0, 0, cw, ch, LUMINANCE, UNSIGNED_BYTE, luma);
+    else if (top < bottom) glTexSubImage2D(TEXTURE_2D, 0, 0, top, cw, bottom - top, LUMINANCE, UNSIGNED_BYTE, luma + (size_t)top * (size_t)cw);
+    tex_seq = seq;
+    rows_given += news ? (u32)ch : (u32)(bottom - top); rows_all += (u32)ch;
     if (news) { tex_w = cw; tex_h = ch; LOG("[screen] textures of %dx%d, OpenGL error %u", cw, ch, glGetError()); }
     glViewport(x, view[3] - y - h, w, h);            /* OpenGL counts from the bottom */
     glBindBuffer(ARRAY_BUFFER, 0);
@@ -227,5 +234,5 @@ void screen_draw(void)
   glViewport(view[0], view[1], view[2], view[3]);
   t = GetTickCount() - t;
   if (t > 25) slow++;
-  if (++told == 600) { LOGD("[screen] of 600 pictures %u took more than 25 ms to hand to OpenGL", slow); told = slow = 0; }
+  if (++told == 600) { LOGD("[screen] of 600 pictures %u took more than 25 ms to hand to OpenGL; %u of 100 rows had to be given", slow, rows_all ? rows_given / (rows_all / 100 + 1) : 0); told = slow = 0; rows_given = rows_all = 0; }
 }

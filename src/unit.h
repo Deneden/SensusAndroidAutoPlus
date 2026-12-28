@@ -180,6 +180,7 @@ void video_dare(void);                                 /* until the user wants i
 extern volatile unsigned video_pictures;               /* how many have been decoded */
 /* the newest picture: planes of w x h bytes and w/2 x h/2 pairs; 0: none. Drawing thread only; it stays valid until the next call. */
 const u8 *video_take(const u8 **uv, int *w, int *h, int *fresh);
+int video_rows(u32 have, u32 *is, int *top, int *bottom);     /* which rows of that picture are other than in picture `have`, see video.c */
 int picture_whole(const u8 *p, u32 n);                 /* cluster.c. 1: its first slice belongs to a picture that needs no other */
 
 /* ---- screen.c ---- */

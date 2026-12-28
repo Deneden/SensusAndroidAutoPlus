@@ -44,8 +44,8 @@ static void mark(int on)
   marker(w);
   if (!on) { DeleteFileW(w); return; }
   log_flush();
-  HANDLE f = CreateFileW(w, 0x40000000, 0, 0, 2, 0x80, 0);
-  if (f != (HANDLE)-1) CloseHandle(f);
+  HANDLE f = CreateFileW(w, 0x40000000, 0, 0, 2, 0x80 | 0x80000000u, 0);      /* written through: the mark must be there if the unit dies in the next moment */
+  if (f != (HANDLE)-1) { FlushFileBuffers(f); CloseHandle(f); }
 }
 void guide_check(void)                                 /* at the start, as plane_check */
 {
@@ -62,6 +62,7 @@ int guide_held(void) { return hold; }
 static void on_sound_out(void *self, const u8 *event)
 {
   (void)self;
+  if (!event) return;
   u32 stat = event[28], kind = (u32)event[36] | (u32)event[37] << 8;
   LOGD("[guide] the car: source %u is %s (%u)", kind, stat ? "refused" : "ours", stat);
   if (kind == KIND_GUIDANCE) __atomic_store_n(&reply, stat ? 2 : 1, __ATOMIC_RELEASE);
@@ -152,7 +153,7 @@ int guide_ready(void) { return g_set.guidance_source && __atomic_load_n(&state, 
 int guide_ask(void)
 {
   if (!guide_ready()) return 0;
-  if (refused_at && GetTickCount() - refused_at < REFUSED_FOR) return 0;
+  if (refused_at && (int)(GetTickCount() - refused_at) < (int)REFUSED_FOR) return 0;      /* signed: the time is made odd, so it can lie a millisecond ahead */
   refused_at = 0;
   __atomic_store_n(&reply, 0, __ATOMIC_RELEASE);
   int r = with_mute(APP_ANDROID_AUTO, 1, 0, KIND_GUIDANCE, 0);
