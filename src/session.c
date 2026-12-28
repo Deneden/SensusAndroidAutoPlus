@@ -518,6 +518,7 @@ void session_touch(int kind, int id, int x, int y)
   finger_seen now[FINGERS];
   int n = 0, at = -1;
   if (session_stage() != AA_RUNNING) return;
+  if (kind == 0) video_touched();
   lock_in(&lk);
   for (int i = 0; i < FINGERS; i++) if (finger[i].used && finger[i].id == id) at = i;
   if (kind == 0 && at < 0) for (int i = 0; i < FINGERS && at < 0; i++) if (!finger[i].used) { at = i; finger[i].used = 1; finger[i].id = id; }

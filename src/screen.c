@@ -217,7 +217,7 @@ void screen_draw(void)
     glVertexAttribPointer(0, 2, FLOAT, 0, 0, corners);
     glDrawArrays(TRIANGLE_STRIP, 0, 4);
     if (with) { glDisable(BLEND); glBlendFuncSeparate((unsigned)mix[1], (unsigned)mix[0], (unsigned)mix[3], (unsigned)mix[2]); }
-    if (fresh) screen_drawn++;
+    if (fresh) { screen_drawn++; video_drawn(t, GetTickCount()); }
     if (first) LOG("[screen] first picture drawn at %d,%d %dx%d, window %dx%d, OpenGL error %u", x, y, w, h, view[2], view[3], glGetError());
   }
 

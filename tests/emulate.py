@@ -1062,6 +1062,8 @@ def story_1():
     check("one that differs in forty rows: those and no others, the brightness and the colours", sorted(sub_rows) == [(11, 100, 40), (12, 50, 20)], sub_rows)
     check("and the textures hold all of it", drawn[11] == (628, 720, 0x1909, y2) and drawn[12] == (314, 360, 0x190A, uv2))
     still = None; sub_rows.clear(); video(p, 3, 2000); advance(300); check("another picture altogether: all of it", sorted(sub_rows) == [(11, 0, 720), (12, 0, 360)], sub_rows)
+    advance(300); emit("finger(int,int,int,int)", 0, 1, 5000, 5000); advance(40); video(p, 4, 2000); advance(300); emit("finger(int,int,int,int)", 1, 1, 5000, 5000); advance(2500); said = open(os.path.join(DATA, "logs", "view-0001.log"), errors="replace").read(); m = re.search(r"a finger on a still picture: the phone's next picture came (\d+) ms later, and was on the screen (\d+) ms after that", said)
+    check("the way of a picture is measured: from a finger on a still picture to the phone's next one, and from there to the screen", m and 30 <= int(m.group(1)) <= 80 and int(m.group(2)) <= 200, said[-400:]); p.touches.clear()
     # 10 seconds of pictures, music and the phone's clock
     i, music, t0 = 0, rnd.randbytes(1920 * 4), now
     p.message(0, 18, pb((1, 1))); until(lambda: p.last(0, 19)); check("music: the car gives its sound", p.last(0, 19) == [(1, 1), (2, 0)])

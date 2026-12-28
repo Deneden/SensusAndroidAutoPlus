@@ -54,9 +54,54 @@ static struct { u32 seq; int top, bottom; } rows_of[8];
 static u32 passed;                                     /* pictures that were not taken over, as a newer one waited already */
 static volatile int taking;                            /* the picture thread has a buffer of the decoder in its hands */
 
+/* ---- how long a picture is on its way through the unit: measured at every step and written to the log, so that nobody has to guess ----
+ * A picture is known again where it comes out of the decoder by the time it was given with. All of it under lk. */
+typedef struct { u32 key, came, given, out, kept, touch, draw, drawn; } way;
+static way lag_in[16], lag_now, pic_way[3], on_way;
+static u32 lag_n, last_came, touched_at, answer_to, answer_came;      /* answer: the finger, and when the picture after it came. Kept until a picture is drawn, which may be a later one */
+static int on_way_set;
+static u32 lag_key(u32 ts) { return ts * 1000u; }      /* the lower half of the time in microseconds, as the decoder gets it */
+void video_touched(void)                               /* a finger has come down. Does the picture stand still, then the phone's next one is its answer */
+{
+  u32 t = GetTickCount();
+  lock_in(&lk); touched_at = t - last_came > 150 ? t | 1 : 0; lock_out(&lk);
+}
+void video_drawn(u32 from, u32 to)                     /* the drawing thread, after video_take: that picture was given to OpenGL between these two */
+{
+  lock_in(&lk);
+  if (showing >= 0) { on_way = pic_way[showing]; on_way.draw = from; on_way.drawn = to; on_way.touch = answer_to; on_way.key = answer_came; answer_to = 0; on_way_set = 1; }
+  lock_out(&lk);
+}
+void video_swapped(void)                               /* the window's thread: what was drawn is on the screen now */
+{
+  static u32 sum[7], most[7], n, known, lines;
+  way w;
+  u32 t = GetTickCount(), step[7];
+  lock_in(&lk); int set = on_way_set; w = on_way; on_way_set = 0; lock_out(&lk);
+  if (!set) return;
+  step[0] = w.came ? w.given - w.came : 0; step[1] = w.came ? w.out - w.given : 0; step[2] = w.kept - w.out; step[3] = w.draw - w.kept; step[4] = w.drawn - w.draw; step[5] = t - w.drawn;
+  step[6] = w.came ? t - w.came : 0;
+  for (int i = 0; i < 7; i++) { if ((int)step[i] < 0) step[i] = 0; sum[i] += step[i]; if (step[i] > most[i]) most[i] = step[i]; }
+  if (w.came) known++;
+  if (w.touch && (lines++ < 40 || lines % 10 == 0))
+    LOG("[lag] a finger on a still picture: the phone's next picture came %u ms later, and was on the screen %u ms after that", w.key - (w.touch & ~1u), t - w.key);
+  if (++n < 300) return;
+  u32 k = known ? known : 1;
+  LOG("[lag] 300 pictures, ms on average/at most: waiting for the decoder %u/%u, in the decoder %u/%u, taken over %u/%u, until Qt draws %u/%u, OpenGL %u/%u, to the screen %u/%u; all of it, from the phone's bytes to the screen, %u/%u (%u known again)",
+      sum[0] / k, most[0], sum[1] / k, most[1], sum[2] / 300, most[2], sum[3] / 300, most[3], sum[4] / 300, most[4], sum[5] / 300, most[5], sum[6] / k, most[6], known);
+  memset(sum, 0, sizeof sum); memset(most, 0, sizeof most); n = known = 0;
+}
+
 void video_push(const u8 *p, u32 n, u32 ts, int config)
 {
   lock_in(&lk);
+  if (!config) {
+    way *w = &lag_in[lag_n++ % 16];
+    memset(w, 0, sizeof *w);
+    w->key = lag_key(ts); w->came = last_came = GetTickCount(); if (!w->came) w->came = last_came = 1;
+    if (touched_at && w->came - touched_at < 2000) w->touch = touched_at;
+    touched_at = 0;
+  }
   if (slot_in - slot_out >= SLOTS || !wanted) {
     if (slots_full++ < 5) LOGE("[video] a picture is lost: %s", wanted ? "the decoder does not keep up" : "nothing is started");
     lock_out(&lk);
@@ -277,6 +322,7 @@ static int give(const u8 *a, u32 an, const u8 *b, u32 bn, u32 ts)
 {
   u32 at = 0, all = an + bn;
   u64 us = (u64)ts * 1000u;
+  lock_in(&lk); for (int i = 0; i < 16; i++) if (lag_in[i].came && lag_in[i].key == (u32)us && !lag_in[i].given) lag_in[i].given = GetTickCount(); lock_out(&lk);
   if (other) { if (!give_other(a, an, b, bn)) return 0; fed++; fed_bytes += all; return 1; }
   if (plane) { if (an) graph30_give(a, an); graph30_give(b, bn); fed++; fed_bytes += all; return 1; }
   while (at < all) {
@@ -506,6 +552,8 @@ static void keep_from(const u8 *y, const u8 *uv, u32 row, void *(*copy)(void *, 
   int follows = same && newest == before;              /* nobody has put the pictures aside meanwhile */
   pic_w = (int)w; pic_h = (int)h; newest = to; is_fresh = 1;
   pic_seq[to] = ++seq_now;
+  if (!lag_now.out) lag_now.out = t;                   /* the 3.0's ways: not followed through the decoder */
+  pic_way[to] = lag_now; pic_way[to].kept = GetTickCount(); memset(&lag_now, 0, sizeof lag_now);
   rows_of[seq_now % 8].seq = seq_now; rows_of[seq_now % 8].top = follows ? top : 0; rows_of[seq_now % 8].bottom = follows ? bottom : (int)h;
   if (!follows) rows_from = seq_now;
   lock_out(&lk);
@@ -571,7 +619,15 @@ static DWORD taker(void *unused)
       omx *d = 0;
       lock_in(&lk);
       if (!picture_mode) { out_got = out_put; taking = 0; }
-      else if (out_got != out_put) { b = out_full[out_got++ % 64]; d = dec; taking = b && d; }
+      else if (out_got != out_put) {
+        b = out_full[out_got++ % 64]; d = dec; taking = b && d;
+        memset(&lag_now, 0, sizeof lag_now);
+        int at = -1;                                   /* by its time, or, from a decoder that does not give the time back, the one that has been inside the longest */
+        if (b) for (int i = 0; i < 16; i++) if (lag_in[i].came && lag_in[i].given && lag_in[i].key == b->time_lo) at = i;
+        if (b && at < 0) for (u32 i = lag_n - 16; i != lag_n && at < 0; i++) if (lag_in[i % 16].came && lag_in[i % 16].given) at = (int)(i % 16);
+        if (at >= 0) { lag_now = lag_in[at]; lag_in[at].came = 0; if (lag_now.touch) { answer_to = lag_now.touch; answer_came = lag_now.came; } }
+        lag_now.out = GetTickCount();
+      }
       int newer = picture_mode && out_got != out_put;   /* another has come out already: this one would only be shown late */
       lock_out(&lk);
       if (!b) break;

@@ -156,7 +156,7 @@ public:
     watch();
   }
 
-  void onFrame() { if (!frames++) LOG("[view] first frame drawn"); }
+  void onFrame() { if (!frames++) LOG("[view] first frame drawn"); video_swapped(); }
 
   void onFull()
   {
