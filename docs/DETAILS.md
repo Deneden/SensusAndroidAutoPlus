@@ -110,6 +110,19 @@ picture as it paints it. That was tried on a PC only. If the map cannot be shown
 **Writing that our own letters lack** (Arabic, Hebrew, Thai, Chinese ...), in a street, a distance or a song on the live map, is drawn by the unit's own Qt in Volvo's font (`src/words.c`), on the page's thread, and laid in with the next
 picture of the map. A unit that cannot do that shows question marks, and the log has a line with `[words]`. It was tried on a PC only, with a real Qt 5.1.
 
+## Day and night in Google Maps
+Choose **Settings → Theme → Auto** (`night = 0`) in Android Auto+. Leave the phone's Android Auto theme on automatic if it offers that choice.
+**Light** and **Dark** override the car. These choices apply to the phone's picture. The Android Auto+ settings page itself stays dark.
+
+The app checks the [live Sensus signal](https://github.com/aaayd/SensusAndroidAutoPlus/commit/1aa1eefaf265552aacd42a66f8fc667acb4510c7) every two seconds.
+It follows the car's switch to night or day, including in tunnels if Sensus reports the change. The stored `GetNightMode` value can stay on day after dark.
+It is used until the first live reading or if the live interface is absent. A temporary unknown reading then leaves the last live state in place.
+
+To check a transition, look in the [log](#logs) for `[car] night (signal 2, stored 0), mode 0`. This means Sensus reported night while the stored value
+still said day and **Auto** was selected. Signal 1 means day and 0 means unknown. `[aa] sensor 10 wanted` means the phone subscribed.
+The outgoing `sensor values (8003)` lines show `10:{1:1}` for night and `10:{1:0}` for day. If Maps stays fixed, try **Dark** and **Light** while parked,
+then restore **Auto**. If the outgoing values change but the map does not, check for a forced theme on the phone.
+
 ## The small view
 Above the phone's picture, where the car itself takes the touches, stands the next turn while the phone guides (sign, distance, road), otherwise the song with its cover, otherwise the name of the app.
 
