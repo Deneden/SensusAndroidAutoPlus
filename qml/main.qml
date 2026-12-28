@@ -103,6 +103,7 @@ Item {
     property int mapHeight: 0
     property int turnCard: 1                        // the next turn on the live map: 0 our card, 1 the one the phone draws itself
     property int hudGuidance: 0                     // 1: the next turn on the windscreen's head-up display, in a car that has one
+    property int mapFast: 0                         // 1: "Faster map", a test on an IHU 3.0
     property int carPosition: 0                     // 1: the phone is offered the position from the car's own GPS; not on an IHU 3.0
     property int turnPictures: 1                    // 1: a roundabout is shown with the navigation app's own picture
     property int voiceVolume: 175                   // how loud directions and the assistant are beside the music, in percent of how the phone sends them
@@ -483,6 +484,7 @@ Item {
                 objectName: "turnPictures"; width: parent.width; height: 88
                 Choice { width: parent.width; height: 88; name: "Roundabouts"; values: [0, 1]; texts: ["Drawn here", "App's picture"]; now: plane.turnPictures; onPicked: plane.command(24, value) }
             }
+            Flip { objectName: "mapFast"; visible: plane.oldUnit30 === 1 && rows.mapped; width: parent.width; height: 100; name: "Faster map (test)"; hint: "Try it while parked"; now: plane.mapFast; onPicked: { plane.command(30, value); plane.askAnew(); } }
             Card {                                 // the live map: as the car has it, all of what the unit sends, or a picture of one's own size
                 objectName: "liveMap"; visible: rows.mapped
                 width: parent.width; height: plane.mapArea === 3 ? 88 + 80 : 88

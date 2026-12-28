@@ -28,7 +28,7 @@ import second  # noqa: E402
 STORY = sys.argv[1] if len(sys.argv) > 1 else "1"
 VERBOSE = "-v" in sys.argv
 PKG = os.path.join(HERE, "build", "pkg")
-TEST = os.path.join(HERE, "build", "ihu", "test.exe") if STORY in ("106", "107", "113", "119", "135", "139", "140", "141", "149") else None      # python build.py test: with stand-ins for the map's decoder and surface
+TEST = os.path.join(HERE, "build", "ihu", "test.exe") if STORY in ("106", "107", "113", "119", "135", "139", "140", "141", "149", "157") else None      # python build.py test: with stand-ins for the map's decoder and surface
 CPU = os.environ.get("CPU", "A9")                        # A9: the processor of an IHU 3.0; A15: of a 3.2
 OUT = os.path.join(HERE, "build", "emulate", CPU + "-" + STORY)
 CERTS = os.path.join(HERE, "build", "host", "certs")
@@ -306,7 +306,7 @@ VIDEO, unit30 = 0x40000000, None                       # an IHU 3.0: its video m
 def make_30(plane=False, **k):
     """plane: as the unit comes, with its own filters and video plane (graph30.c); otherwise the setting that asks for vdp.c"""
     global unit30
-    if STORY not in ("139", "140", "141", "142"): Plane.fails = "DTD1:"      # a unit without that driver: the map goes into the car's own two buffers
+    if STORY not in ("139", "140", "141", "142", "157"): Plane.fails = "DTD1:"      # a unit without that driver: the map goes into the car's own two buffers
     missing.add("libomxr_core.dll"); uc.mem_map(VIDEO, second.SIZE)
     if not plane: os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "a", newline="").write("decoder_30 = 1\r\n")
     unit30 = second.Second(uc.mem_read, uc.mem_write, VIDEO, lambda name: events.__setitem__(Usb.events[name], True), picture, **k)
@@ -331,6 +331,7 @@ class Plane:
     fails, version, frames, calls, looks = "", "11.103", [], [], []
     old, at = False, 0x1B6                              # old: an IHU 3.0, whose object looks different; at: the first of the two registers
     lost = False                                          # its registers hold something else
+    clock, gather = 0, None                               # what a call for the exact time adds, in us; gather: is the call for a memory that collects granted; None: nobody may ask
     wrote = 0                                             # bytes copied into the display's memory
 
     mapped, goes = False, False
@@ -372,6 +373,11 @@ def on_call(_uc, at, _size, _):
         locks[arg(0)] = (current, o[1] - 1) if o[1] > 1 else None
         return
     if n == "GetTickCount": r = int(now)
+    elif n == "QueryPerformanceFrequency": r = int(Plane.clock is not None and Plane.clock > 0); w32(arg(0), 1000000, 0)
+    elif n == "QueryPerformanceCounter": Plane.ticks = getattr(Plane, "ticks", 0) + 1; Plane.at_us = getattr(Plane, "at_us", 0) + ([900, 300, 500][(Plane.ticks // 2 - 1) % 3] if Plane.ticks % 2 == 0 else 7) * (Plane.clock or 1); w32(arg(0), Plane.at_us, 0); r = 1      # the three ways in turn: by registers is the quickest
+    elif n == "CeSetMemoryAttributes":
+        assert Plane.gather is not None, "asked for although it is off"; at_ = arg(1) << 8; assert at_ in Plane.pieces.values() and arg(0) == at_ - Plane.APART and arg(2) == Plane.BYTES + 4095 & ~4095 and arg(3) == 0x400, [hex(arg(i)) for i in range(4)]
+        assert Plane.shown() != at_, "while it is on show"; Plane.gathers = getattr(Plane, "gathers", 0) + 1; r = int(Plane.gather); last_error = 0 if r else 50
     elif n == "LocalAlloc": r = alloc(arg(1))
     elif n == "LocalFree": spare.setdefault(sizes.pop(arg(0)), []).append(arg(0))
     elif n == "memcpy": Plane.wrote += arg(2) if 0x30000000 <= arg(0) < 0x30A00000 else 0; uc.mem_write(arg(0), bytes(uc.mem_read(arg(1), arg(2)))); return
@@ -2807,6 +2813,26 @@ def story_142():
     Plane.old, Plane.at, Plane.goes, Plane.front = True, 0x1B6, True, 1; Plane.regs.update({0x1B6: b, 0x1B7: b}); open(own, "wb").write(struct.pack("<4I", a, b, *Plane.cars))
     start(); place(4); advance(3000)
     check("they are back, and the note is gone", [Plane.regs[0x1B6], Plane.regs[0x1B7]] == Plane.cars and not os.path.exists(own) and "put back: done" in the_log(), (Plane.regs, Plane.cars, the_log()[-900:]))
+
+
+def story_157():
+    """an IHU 3.0: the quickest way into the display's memory is measured and used; "Faster map" only when it is switched on"""
+    Plane.clock = 1; p = own_memory("11.207", 0x1A2); pictures(p, 40); t = the_log(); bright = lambda f: {i // 4 for i in range(1, len(f), 4) if f[i] > 200} - {0}
+    whole = lambda: {len(bright(f[1])) for f in Plane.frames[-20:]} == {1}
+    check("off as it comes: nobody asks the unit for it", not hasattr(Plane, "gathers") and props["mapFast"] == 0)
+    check("the ways are measured, the quickest is taken", "the unit's own way 900 us, by registers 300, by lanes 500: by registers" in t, t[-900:]); check("the pictures are right that way", len(Plane.frames) >= 40 and whole(), len(Plane.frames)); check("what painting costs is in the log", "[plane] painting took" in t)
+    unplug(); advance(1500); emit("command(int,int)", 30, 1); check("switched on: kept", "map_fast = 1" in open(os.path.join(DATA, "settings.txt")).read() and props["mapFast"] == 1)
+    for grants, word in ((False, "refuses, error 50"), (True, "takes it")):
+        Plane.gather = grants; Plane.gathers = 0; p = new_phone(); plug(p); check("a session", session(p)); with_map(p); advance(300); pictures(p, 40)
+        check("the unit %s: asked for each of our two, before they are seen, and the map is right" % word, Plane.gathers == 2 and word in the_log() and Plane.whose() == "ours" and whole(), (Plane.gathers, the_log()[-600:]))
+        unplug(); advance(1500); check("given back", Plane.whose() == "car" and [Plane.regs[0x1B6], Plane.regs[0x1B7]] == Plane.cars and not Plane.pieces)
+    emit("command(int,int)", 30, 0); Plane.gather = None; p = new_phone(); plug(p); check("switched off again", session(p)); with_map(p); advance(300); pictures(p, 5); check("there without it", Plane.whose() == "ours"); unplug(); advance(1500)
+
+
+def story_158():
+    """the last run ended while the map was starting with "Faster map" on"""
+    os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "plane.try"), "w").write("1"); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("map_fast = 1\r\n"); make_30(); start(); place(4); advance(2000)
+    check("it is switched off, in the file too, and the map waits to be chosen anew", props["mapFast"] == 0 and "map_fast = 0" in open(os.path.join(DATA, "settings.txt")).read() and props["mapHeld"] and "it is switched off" in the_log())
 
 
 def story_151():
