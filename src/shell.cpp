@@ -190,7 +190,7 @@ public:
     case 14: g_set.full = v; break;
     case 16: if (v < 0 || v > 100) return; g_set.card_transparency = v; break;
     case 26: g_set.map_song = v != 0; break;      /* at the next connection the phone draws its map higher, see session_open */
-    case 27: g_set.song_alone = v != 0; session_map_again(); break;      /* at once: a whole picture is asked for, as the phone sends none of a map that stands still */
+    case 27: g_set.song_alone = v != 0; if (old_unit()) session_map_again(); break;      /* at once: a whole picture is asked for, as the phone sends none of a map that stands still. Not on a 3.1 or 3.2, where that closes the display for a moment: there it is the next picture */
     case 17: if (v < 1 || v > 12) return; g_set.unacked = v; break;
     case 19: case 20: if (v < 0 || v > 3840) return; if (what == 19) g_set.live_w = v; else g_set.live_h = v; break;      /* the live map's picture in a size of one's own, as it is typed: used with both there and "Full" chosen */
     case 21: g_set.live_fill = v != 0; break;           /* a picture of a size of its own over all of the plane, or in its own shape. Not on the page: Full fills */
@@ -427,6 +427,8 @@ private:
     if (told_size != resolution()) showSettings();
     static int small_said = 0, view_said = -1;
     if (car_small_display() != small_said) { small_said = car_small_display(); set("smallDisplay", small_said); }
+    static int room_said = 0;
+    if (session_map_low() != room_said) { room_said = session_map_low(); set("songRoom", room_said); }
     if (car_display_view() != view_said) { view_said = car_display_view(); set("mapView", view_said); }
     if (!same(u.phone, said.phone)) set("phone", u.phone);
     if (u.stage != said.stage) set("stage", u.stage);

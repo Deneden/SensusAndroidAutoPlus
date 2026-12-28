@@ -1935,7 +1935,7 @@ def live_map(part):
         check("the song with its cover in the middle, on dark", len(g) == 10000 and (min(g), max(g)) == (177, 276) and bare(list(range(0, 160, 4)) + list(range(296, 480, 4))), (len(g), g[:1], g[-1:]))
         a = seen(Plane.frames[-1][1]); check("and its name", sum(min(a(x, y)) > 235 for x in range(208, 540) for y in range(165, 290)) > 60)
         p.message(9, 0x8003, pb((1, 1))); p.message(9, 0x8004, pb((1, "\u00d6stergatan"), (2, 1), (3, 4))); p.message(9, 0x8005, pb((1, 350))); draw(700); check("no turn over it: that belongs to the map", bare(range(0, 160, 4)) and "shown by us" not in the_log())
-        n = len([1 for c, _, k, m in p.got if (c, k) == (11, 0x8008)]); emit("command(int,int)", 27, 0); advance(100); check("a whole picture is asked for, as the phone sends none of a map that stands still", [m[0] for c, _, k, m in p.got if (c, k) == (11, 0x8008)][n:] == [(1, 2), (1, 1)]); draw(700); a = seen(Plane.frames[-1][1]); g = green()
+        n = len([1 for c, _, k, m in p.got if (c, k) == (11, 0x8008)]); emit("command(int,int)", 27, 0); advance(100); check("without a new stream, which would close the display for a moment", len([1 for c, _, k, m in p.got if (c, k) == (11, 0x8008)]) == n); draw(700); a = seen(Plane.frames[-1][1]); g = green()
         check("the map switched on: at once, with the turn above and the song below", near(a(120, 40), (250, 20, 40)) and (min(g), max(g)) == (291, 390) and sum(min(a(x, y)) > 235 for x in range(190, 530) for y in range(50, 134)) > 60, (a(120, 40), g[:1], g[-1:]))
         emit("command(int,int)", 27, 1); draw(700); g = green(); check("and off again: the song alone", bare(range(0, 160, 4)) and g and min(g) == 177)
         emit("command(int,int)", 12, 0); advance(1500); check("both off: the driver display is given back to the car", not mine() and props["map"] == 0)
@@ -2395,6 +2395,8 @@ def story_147():
     p.message(10, 0x8003, pb((1, "\u5317\u4eac"), (2, "Somebody"))); map_part(p, 9); advance(400); check("music is off: its title is not drawn", len(Ink.drawn) == 1, Ink.drawn)
     emit("command(int,int)", 26, 1); unplug(); advance(3000); p = new_phone(); plug(p); check("with music on the map", session(p)); with_map(p); advance(300); n = len(Ink.drawn)
     p.message(10, 0x8003, pb((1, "\u5357\u4eac"), (2, "Somebody"))); map_part(p, 1); advance(400); check("a song in Chinese: the title is drawn, the name beside it is ours", names()[n:] == ["\u5357\u4eac"], names()[n:])
+    check("the page knows that the phone keeps room for the song", props["songRoom"] == 1)
+    f = len(map_foci(p)); emit("command(int,int)", 27, 1); advance(100); check("the song alone, on a 3.0: a whole picture is asked for, as the phone sends none of a map that stands still", map_foci(p)[f:] == [2, 1], map_foci(p)[f:]); emit("command(int,int)", 27, 0)
     advance(1500); check("no name in the log", not any(x in the_log() for x in ("Storgatan", "Somebody", street, "\u5357\u4eac"))); unplug(); advance(3000)
 
 
