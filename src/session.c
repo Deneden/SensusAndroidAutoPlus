@@ -109,6 +109,7 @@ static int turn_ours, turn_refused, turn_proven;                    /* the next 
 int session_turn_ours(void) { return turn_ours; }
 static volatile int map_low;
 int session_map_low(void) { return map_low; }
+int session_map_light(void) { return g_set.map_theme ? g_set.map_theme == 1 : !at_night; }
 
 static void on_event(void *c, int e, int a, int b, const char *t)
 {

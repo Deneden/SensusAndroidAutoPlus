@@ -12,4 +12,5 @@ enum { STRIP_X = 100, STRIP_Y = 50, STRIP_W = 440, STRIP_H = 84,
 int  strip_set(int sign, const u8 *picture, int angle, const char *distance, const char *road, const char *lanes, int clear);
 int  strip_song(const char *title, const char *artist, const u32 *art, u32 number);     /* art: SONG_ART x SONG_ART points, or 0; another number for another picture. 1: it is there now */
 void strip_alone(int on);                                /* 1: no map and no turn, the song alone in the middle of what the gauges leave free */
+void strip_light(int on);                                /* 1: the song on light, as the map is by day; the card with the turn stays dark. Before strip_song */
 void strip_row(int y, u32 *line, int from, int to);     /* lays it over row y of the 640 x 480 points, columns from to to-1 only */

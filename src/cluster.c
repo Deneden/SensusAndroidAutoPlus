@@ -89,6 +89,7 @@ int cluster_turn(void)                                 /* our own sign, when the
   int w = strip_set(on ? u.sign : 0, on ? car_sign(u.sign) : 0, on ? u.exit_angle : 0, far, on ? u.turn : "", on ? u.lanes : "", g_set.card_transparency);
   if (w && !told) { told = 1; LOG("[cluster] the next turn is shown by us, over the map"); }
   int song = g_set.map_song && (alone || session_map_low());
+  strip_light(session_map_light());
   if (song) number = dim_art(art, number);
   int plays = strip_song(song ? u.title : "", song ? u.artist : "", number ? art : 0, number);
   if (plays != played) { played = plays; LOG("[cluster] the song is %s", !plays ? "taken away" : alone ? "there without the map" : "below the map"); }

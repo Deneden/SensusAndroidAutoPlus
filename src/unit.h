@@ -154,6 +154,7 @@ void ui_far(char *to, int cap, const ui_state *u);     /* how far, and the exit 
 void session_plain_sound(const char *why);             /* the AAC cannot be used: plain samples from now on, and the phone is asked once more */
 int session_turn_ours(void);                            /* 1: the phone leaves the next turn out of its map on the driver display, and we show it */
 int session_map_low(void);                             /* 1: the phone keeps to the upper part of the live map, as a song may be below it */
+int session_map_light(void);                           /* 1: the live map is to be light now, 0: dark */
 void ui_video_bad(int bad);                            /* 1: the decoder does not work, 2: it is left alone, see video_check */
 void ui_link(int connected, const char *head, const char *detail);     /* what the cable is doing, while there is no session */
 
