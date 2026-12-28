@@ -2431,7 +2431,7 @@ def story_148():
     live_map(13)
 
 
-def story_148():
+def story_150():
     """the song alone on the driver display, without the live map"""
     os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "w", newline="").write("driver_display_map = 0\r\n")
     live_map(14)
