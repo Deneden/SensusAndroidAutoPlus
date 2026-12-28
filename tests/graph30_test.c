@@ -6,7 +6,7 @@
 #include <stdarg.h>
 
 static int fails, checks;
-static char said[1 << 16], calls[1 << 14];
+static char said[1 << 16], calls[1 << 14], told_pace[600], told_touch[600];
 static void check(const char *what, int ok) { checks++; printf("%s %s\n", ok ? "ok   " : "FAIL ", what); if (!ok) fails++; }
 static void called(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(calls + strlen(calls), sizeof calls - strlen(calls) - 1, f, a); va_end(a); }
 
@@ -17,6 +17,7 @@ void log_line(int level, const char *f, ...)
   char t[600]; va_list a; (void)level;
   for (char *p = (char *)f; (p = strstr(p, "%S")); ) p[1] = 'l', memmove(p + 3, p + 2, strlen(p + 2) + 1), p[2] = 's';
   va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a);
+  if (!strncmp(t, "[pace]", 6)) { char *to = strstr(t, "finger") ? told_touch : told_pace; if (!to[0]) strcpy(to, t); }
   if (strlen(said) + strlen(t) + 2 < sizeof said) { strcat(said, t); strcat(said, "\n"); }
 }
 int fmt(char *out, int cap, const char *f, ...) { va_list a; va_start(a, f); int n = vsnprintf(out, (size_t)cap, f, a); va_end(a); return n; }
@@ -183,6 +184,8 @@ static int settings_of(int w, int h)                   /* start code, the settin
   return n + 8;
 }
 static void picture(int whole) { u8 p[300] = { 0, 0, 0, 1, (u8)(whole ? 0x65 : 0x41), 0x88 }; memset(p + 6, 0x5A, sizeof p - 6); graph30_give(p, sizeof p); }
+/* a picture that came from the phone just now and that the phone made at `stamp`; touch: the finger it answers, 0: none */
+static void picture_of(u32 stamp, u32 touch) { graph30_when(GetTickCount(), stamp, touch); picture(0); }
 static int until(volatile int *what, int is_, int ms) { for (int t = 0; t < ms && *what != is_; t += 5) Sleep(5); return *what == is_; }
 static int until_state(int s, int ms) { for (int t = 0; t < ms && graph30_state() != s; t += 5) Sleep(5); return graph30_state() == s; }
 static int refs(void) { int n = 0; for (int i = 1; i < KINDS; i++) if (i != OUT_SAMPLE) n += things[i].refs; return n; }
@@ -264,6 +267,18 @@ int main(void)
   for (int i = 0; i < 5; i++) { picture(0); Sleep(20); }
   Sleep(100);
   check("every picture reaches the renderer", W.last == 6 && graph30_shown() == 6);
+
+  /* how even the pictures are: 300 of thirty a second by the phone's clock, sent faster than that here. In them one that came late, one pause of the phone's own */
+  told_pace[0] = told_touch[0] = 0;
+  { u32 stamp = 5000;
+    for (int i = 0; i < 300; i++) { if (i == 100) Sleep(90); if (i == 200) { stamp += 700; Sleep(90); } stamp += 33; picture_of(stamp, i == 250 ? GetTickCount() - 40 : 0); Sleep(2); }
+    Sleep(200); }
+  { u32 came = 0, late = 0, paused = 0, over = 0, left = 0; const char *a = strstr(told_pace, "came "), *b = strstr(told_pace, "shown "), *c = strstr(told_pace, "phone itself paused "), *d = strstr(told_pace, "not shown ");
+    if (a) sscanf(a, "came %*u/%u, %u", &came, &late); if (b) sscanf(b, "shown %*u/%*u, %u", &over); if (c) sscanf(c, "phone itself paused %u", &paused); if (d) sscanf(d, "not shown %u", &left);
+    check("the log says how even they were: the late one is counted, the phone's own pause apart from it", came >= 80 && late == 1 && over == 1 && paused >= 1 && paused <= 2 && !left);
+    if (!told_pace[0] || late != 1 || over != 1) printf("      %s\n", told_pace); }
+  { u32 a = 0, b = 999; if (told_touch[0]) sscanf(told_touch, "[pace] a finger on a still picture: the phone's next picture came %u ms later, and the renderer had it %u ms after that", &a, &b);
+    check("and how long a finger waited for its answer", a >= 35 && a <= 120 && b < 100); }
 
   calls[0] = 0; the_mode = 7;                           /* the camera, say, takes the display */
   check("another mode on the display: the picture steps aside", until_state(G30_READY, 1000));
