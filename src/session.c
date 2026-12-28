@@ -109,7 +109,8 @@ static void on_aac(void *c, const u8 *p, u32 n) { (void)c; sound_aac(p, n); }
 static int turn_ours, turn_refused, turn_proven;                    /* the next turn on the driver display's map is ours to show; the phone would not have it */
 int session_turn_ours(void) { return turn_ours; }
 static volatile int map_low;
-int session_map_low(void) { return map_low; }
+int session_map_low(void) { return map_low && !map_over; }
+int session_map_light(void) { return g_set.map_theme ? g_set.map_theme == 1 : !at_night; }
 
 static void on_event(void *c, int e, int a, int b, const char *t)
 {
@@ -333,7 +334,10 @@ void session_open(int wireless)
     if (g_set.map_song) {
       int top = t_ours && c.map_edge_top < tight ? tight : c.map_edge_top, below = c.map_edge_y < under ? under : c.map_edge_y;
       song = top + below <= high * 3 / 4;
-      if (song) { c.map_edge_top = top; c.map_edge_y = below; card = tight; }
+      if (song) {
+        c.map_edge_top = top; c.map_edge_y = below; card = tight;
+        if (!g_set.live_area && g_set.live_edge_x < 0) c.map_edge_x = 96;      /* what the phone writes in the lower corners is now where the gauges are widest: with 80 the last letter of "Google Maps" was cut (on photographs of an IHU 3.0) */
+      }
       LOG("[session] music on the live map: %s, %d of %d rows covered above and %d below", song ? "below it" : "no room for the song", c.map_edge_top, high, c.map_edge_y);
     }
     if (t_ours) { if (c.map_edge_top < card) c.map_edge_top = card; c.protocol = 43; }      /* the lowest that leaves the card out. From 5.0 on other things change as well */

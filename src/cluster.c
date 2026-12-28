@@ -83,15 +83,17 @@ int cluster_turn(void)                                 /* our own sign, when the
   static u32 art[SONG_ART * SONG_ART], number;
   session_ui(&u);
   char far[80] = "";
-  int on = u.guiding && session_turn_ours();
+  int alone = g_set.song_alone && g_set.map_song, on = u.guiding && session_turn_ours() && !alone;
+  strip_alone(alone);
   if (on) ui_far(far, sizeof far, &u);
   int w = strip_set(on ? u.sign : 0, on ? car_sign(u.sign) : 0, on ? u.exit_angle : 0, far, on ? u.turn : "", on ? u.lanes : "", g_set.card_transparency);
   if (w && !told) { told = 1; LOG("[cluster] the next turn is shown by us, over the map"); }
-  int song = g_set.map_song && session_map_low();
+  int song = g_set.map_song && (alone || session_map_low());
+  strip_light(session_map_light());
   if (song) number = dim_art(art, number);
   int plays = strip_song(song ? u.title : "", song ? u.artist : "", number ? art : 0, number);
-  if (plays != played) { played = plays; LOG("[cluster] the song is %s the map", plays ? "below" : "taken away from"); }
-  return w || plays;
+  if (plays != played) { played = plays; LOG("[cluster] the song is %s", !plays ? "taken away" : alone ? "there without the map" : "below the map"); }
+  return w || plays || alone;
 }
 static volatile int decoding, showing, tried;          /* what is open, set by the thread only. tried: the display was asked for */
 static int shared;                                     /* memory of its own does not work here: the map goes into the car's two buffers */
@@ -139,8 +141,8 @@ static void broken_off(void)                           /* on from the next whole
 
 static DWORD cluster_thread(void *unused)
 {
-  static struct { u32 since, came, shown, late, decode, decode_most, draw, draw_most; } sum;
-  u32 last = 0, asked_at = 0, fed = 0, bad = 0, passed = 0, drew = 0;
+  static struct { u32 since, came, shown, late, decode, decode_most, draw, draw_most, gap, gaps; } sum;
+  u32 last = 0, asked_at = 0, fed = 0, bad = 0, passed = 0, drew = 0, shown_at = 0;
   int skip = 1, asked = 0;
   (void)unused;
   touch_stack(32);
@@ -153,7 +155,7 @@ static DWORD cluster_thread(void *unused)
       int have = slot_in != slot_out, run = on, ask = asking, x = crop.x, y = crop.y, w = crop.w, h = crop.h;
       owed = 0;
       lock_out(&lk);
-      if (now != last) { last = now; skip = 1; asked = 0; fed = bad = passed = drew = 0; memset(&sum, 0, sizeof sum); sum.since = GetTickCount(); }
+      if (now != last) { last = now; skip = 1; asked = 0; fed = bad = passed = drew = shown_at = 0; memset(&sum, 0, sizeof sum); sum.since = GetTickCount(); }
       if (!run) shut();
       else {
         if (pay) session_map_done((int)pay);
@@ -183,11 +185,14 @@ static DWORD cluster_thread(void *unused)
             why = put(&pic, x, y, w, h);
             drawn = GetTickCount() - drawn;
             drew = drawn;
+            u32 at = GetTickCount(), gap = shown_at ? at - shown_at : 0;      /* how even it is: 33 ms at 30 a second */
+            shown_at = at; if (gap > sum.gap) sum.gap = gap;
+            sum.gaps += gap > 50;
             sum.shown++; sum.draw += drawn; if (drawn > sum.draw_most) sum.draw_most = drawn;
           } else if (++fed > 90) why = "nothing comes out of its decoder";
           if (sum.shown && GetTickCount() - sum.since >= 5000) {
-            LOGD("[cluster] last %u ms: %u pictures came, %u shown, %u passed over; decoding %u ms on average, %u at most; drawing %u, %u; %u parts were lost so far",
-                 GetTickCount() - sum.since, sum.came, sum.shown, sum.late, sum.decode / sum.came, sum.decode_most, sum.draw / sum.shown, sum.draw_most, gone);
+            LOGD("[cluster] last %u ms: %u pictures came, %u shown, %u passed over; decoding %u ms on average, %u at most; drawing %u, %u; between two shown %u ms at most, %u times over 50; %u parts were lost so far",
+                 GetTickCount() - sum.since, sum.came, sum.shown, sum.late, sum.decode / sum.came, sum.decode_most, sum.draw / sum.shown, sum.draw_most, sum.gap, sum.gaps, gone);
             memset(&sum, 0, sizeof sum); sum.since = GetTickCount();
           }
         }

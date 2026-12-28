@@ -76,6 +76,7 @@ typedef struct {
                                                           the night sensor. settings.txt only, as phone_bars */
   int defaults;                                        /* which round of new values "as they come" this unit has had, see settings_load */
   int map_song;                                        /* 1: what plays is told on the live map too, below it, and the phone keeps to what is above. */
+  int song_alone;                                      /* 1: with map_song, the song is there without the map. The phone goes on drawing its map, and strip.c paints it over: so the way to the display is the same */
 } settings;
 extern settings g_set;
 void settings_load(void);
@@ -156,6 +157,7 @@ void ui_far(char *to, int cap, const ui_state *u);     /* how far, and the exit 
 void session_plain_sound(const char *why);             /* the AAC cannot be used: plain samples from now on, and the phone is asked once more */
 int session_turn_ours(void);                            /* 1: the phone leaves the next turn out of its map on the driver display, and we show it */
 int session_map_low(void);                             /* 1: the phone keeps to the upper part of the live map, as a song may be below it */
+int session_map_light(void);                           /* 1: the live map is to be light now, 0: dark */
 void ui_video_bad(int bad);                            /* 1: the decoder does not work, 2: it is left alone, see video_check */
 void ui_link(int connected, const char *head, const char *detail);     /* what the cable is doing, while there is no session */
 
