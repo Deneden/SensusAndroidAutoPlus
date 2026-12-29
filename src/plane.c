@@ -102,7 +102,6 @@ void plane_check(void)
   marker(w);
   if (!ihu_file_exists(w)) return;
   hold = marked = 1;
-  if (g_set.map_fast) { g_set.map_fast = 0; settings_save(); LOGE("[plane] with \"Faster map\" on: it is switched off"); }
   LOGE("[plane] the last run ended while the live map was starting: it is left alone until \"Live\" is chosen anew");
 }
 void plane_dare(void) { if (hold) { mark(0); hold = 0; } }      /* the mark first: held, the map's thread does not touch it */
@@ -388,48 +387,6 @@ static int other_display(void)
 
 static int refuse(const char *why, u32 a, u32 b) { LOGE("[plane] %s (%x, %x)", why, a, b); let_go(); return 0; }
 
-/* ---- an IHU 3.0: the quickest way into the display's memory ----
- * It is not known how that memory is set up there, only that a whole picture took 25 to 45 ms in a car. So each way is tried on a buffer that
- * nobody sees yet, best of three, as being interrupted only ever adds. Another than the unit's own must be clearly quicker. */
-static void *(*store_now)(void *, const void *, size_t);
-static void store(void *to, const void *from, size_t n) { (store_now ? store_now : copy_fast)(to, from, n); }
-static void try_ways(u8 *to, const u8 *from, const char *what)      /* from: a row, on 64 bytes, in the memory next to the processor, as when a map is painted */
-{
-  enum { PART = 128 * 1024, ROW = W * 4 };
-  static int (*now)(long long *), (*rate)(long long *);
-  void *(*const way[3])(void *, const void *, size_t) = { copy_fast, store_vstm, store_vst1 };
-  u32 best[3] = { ~0u, ~0u, ~0u };
-  long long hz = 0, a = 0, b = 0;
-  if (!now) { HANDLE core = dll_load("coredll.dll"); now = dll_function(core, "QueryPerformanceCounter"); rate = dll_function(core, "QueryPerformanceFrequency"); }
-  store_now = 0;
-  if (((size_t)to | (size_t)from) & 63) { LOG("[plane] %s: not on 64 bytes, so as before", what); return; }
-  if (!now || !rate || !rate(&hz) || hz < 100000 || hz > 0xFFFFFFFFll) { LOG("[plane] no clock to measure the display's memory with"); return; }
-  for (int k = 0; k < 3; k++) for (int w = 0; w < 3; w++) {
-    now(&a);
-    for (u32 i = 0; i < PART / ROW * ROW; i += ROW) way[w](to + i, from, ROW);
-    __asm__ volatile("dsb" : : : "memory");
-    now(&b);
-    u32 us = (u32)((float)(u32)(b - a) * 1e6f / (float)(u32)hz);
-    if (us < best[w]) best[w] = us;
-  }
-  int q = best[2] < best[1] ? 2 : 1;
-  if (best[q] < best[0] - best[0] / 10) store_now = way[q];
-  LOG("[plane] 128 kB into %s: the unit's own way %u us, by registers %u, by lanes %u: %s", what, best[0], best[1], best[2], !store_now ? "the unit's own" : q == 1 ? "by registers" : "by lanes");
-}
-/* "Faster map (test)", off as it comes: our own view of our own buffer collects what is written and sends it on in larger pieces. CE has one call for
- * that, on memory of one's own. No unit is known to have taken it. Refused, nothing is another; and it is gone with the view */
-static void quickest(int i)
-{
-  static u32 test_row[W] __attribute__((aligned(64)));
-  if (g_set.map_fast) {
-    int (*set)(void *, void *, u32, u32) = dll_function(dll_load("coredll.dll"), "CeSetMemoryAttributes");
-    int took = set && !((size_t)mem[i] & 0xFFF) && !(phys[i] & 0xFFF) && set(mem[i], (void *)(size_t)(phys[i] >> 8), (BYTES + 0xFFF) & ~0xFFFu, 0x400 /* PAGE_WRITECOMBINE */);
-    LOG("[plane] faster map: the unit %s, error %u", !set ? "does not know the call" : took ? "takes it" : "refuses", took ? 0 : GetLastError());
-  }
-  if (!i) try_ways(mem[i], (const u8 *)test_row, g_set.map_fast ? "our buffer, faster map on" : "our buffer");
-  if ((size_t)mem[i] & 63) store_now = 0;              /* the quick ways need both on 64 bytes */
-}
-
 static int open_it(void)
 {
   u32 a = 0, b = 0;
@@ -461,7 +418,6 @@ static int open_it(void)
   }
   if (!apart(phys[0], phys[1]) || !apart(phys[0], a) || !apart(phys[0], b) || !apart(phys[1], a) || !apart(phys[1], b)) return refuse("our memory is not our own", phys[0], phys[1]);
   LOG("[plane] ours are %x and %x", phys[0], phys[1]);
-  if (on_30()) for (int i = 0; i < 2; i++) quickest(i);      /* only now: before, it is not certain that nobody else has this memory */
   own_file(w);
   u32 both[4] = { phys[0], phys[1], cars[0], cars[1] };
   if (!keep(w, both, on_30() ? 16 : 8)) { DeleteFileW(w); return refuse("no note of it can be kept on the disk", 0, 0); }
@@ -518,7 +474,7 @@ static void paint_rows(int who, int first, int end)
       int from = g;
       while (g < GROUPS && other >> g & 1) g++;
       if (g == from) continue;
-      store(to + from * 64, line + from * 16, (size_t)(g - from) * 64);
+      copy_fast(to + from * 64, line + from * 16, (size_t)(g - from) * 64);
       if (job.copy) copy_fast(job.copy + r * W + from * 16, line + from * 16, (size_t)(g - from) * 64);
       put += (u32)(g - from);
       if (any) near -= (u32)(g - from);

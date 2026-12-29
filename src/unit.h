@@ -79,7 +79,6 @@ typedef struct {
   int song_alone;                                      /* 1: with map_song, the song is there without the map. The phone goes on drawing its map, and strip.c paints it over: so the way to the display is the same */
   int hud_guidance;                                    /* 1: the next turn on the head-up display and in the driver display's own place for it (hud.c), in a car that has a head-up display. Off as it comes */
   int car_position;                                    /* 1: the phone is offered the position from the car's own GPS (an IHU 3.2). 0, as it comes: the phone uses its own */
-  int map_fast;                                        /* 1: "Faster map", a test on an IHU 3.0: see quickest in plane.c. Off as it comes, and off again after a run that ended while the map was starting */
 } settings;
 extern settings g_set;
 void settings_load(void);
@@ -240,8 +239,6 @@ typedef struct { const u8 *y, *u, *v; int y_row, uv_row, w, h; } cluster_picture
 void row_to_bgra(u32 *to, const u8 *y, const u8 *u, const u8 *v, int n);     /* convert.c */
 u64 row_differs(const u32 *a, const u32 *b, int n);
 u64 row_moved(const u32 *a, const u32 *b, int n, u32 *any);
-void *store_vstm(void *to, const void *from, size_t n);
-void *store_vst1(void *to, const void *from, size_t n);
 void plane_check(void);                                /* at the start, as video_check */
 void plane_dare(void);
 int plane_held(void);                                  /* 1: left alone, as the last run ended while it was starting */

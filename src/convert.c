@@ -54,18 +54,3 @@ u64 row_moved(const u32 *a, const u32 *b, int n, u32 *any)
   }
   return r;
 }
-
-/* Two more ways than the unit's own to copy into the display's memory. n: a multiple of 64; both on 64. Whole blocks only: a store of single bytes
- * (vst4) may go out one by one there */
-void *store_vstm(void *to, const void *from, size_t n)
-{
-  void *t = to;
-  __asm__ volatile("1: vldmia %1!, {d0-d7}\n subs %2, %2, #64\n vstmia %0!, {d0-d7}\n bne 1b" : "+r"(t), "+r"(from), "+r"(n) : : "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "cc", "memory");
-  return to;
-}
-void *store_vst1(void *to, const void *from, size_t n)
-{
-  void *t = to;
-  __asm__ volatile("1: vld1.64 {d0-d3}, [%1:256]!\n vld1.64 {d4-d7}, [%1:256]!\n subs %2, %2, #64\n vst1.64 {d0-d3}, [%0:256]!\n vst1.64 {d4-d7}, [%0:256]!\n bne 1b" : "+r"(t), "+r"(from), "+r"(n) : : "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "cc", "memory");
-  return to;
-}
