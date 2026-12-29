@@ -252,7 +252,6 @@ int guide_ask(void);                                   /* 1: asked; guide_reply 
 int guide_reply(void);
 void guide_refused(void);                              /* not asked again for half a minute */
 void guide_give_back(void);
-void plane_fade(void);                                  /* a day<->night change: dip the live map through black, so it does not flash the driver */
 
 /* ---- wheel.c: the voice button on the steering wheel ---- */
 void wheel_start(void);

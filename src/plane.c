@@ -65,8 +65,6 @@ static int state;                                      /* 0 closed, 1 open, -1 i
 static int next, uncovered;                            /* uncovered: the navigation had hidden the plane and it was shown for us */
 static u32 frames, taken, slowest, last_at;
 static u32 taken_row, taken_at;                        /* how many times in a row, and when last */
-static u32 fade_start;                                  /* a day<->night change: the map dips through black over FADE ms so it does not flash. 0: none */
-#define FADE 600
 static volatile int hold;                              /* the last run ended while this was starting */
 static int marked;
 static int looked_ok;                                  /* the unit's library has all that is needed */
@@ -449,11 +447,6 @@ static void paint(int k, const cluster_picture *p, int turn)       /* the W x H 
   }
   u8 *to = mem[k];
   u32 *was = copy[k];
-  int dim = 256;                                       /* day<->night: dip through black. 256: full, 0: black */
-  if (fade_start) {
-    u32 e = GetTickCount() - fade_start; int half = FADE / 2;
-    if (e >= FADE) fade_start = 0; else { int d = (int)e - half; dim = (d < 0 ? -d : d) * 256 / half; }
-  }
   for (int r = 0; r < H; r++, to += W * 4) {
     if (!sized) {
       int c = (top + r) / 2 * p->uv_row + left / 2;
@@ -466,8 +459,7 @@ static void paint(int k, const cluster_picture *p, int turn)       /* the W x H 
       for (int i = 0; i < fit_dw; i++) line[ox + i] = wide_row[from_x[i] + odd < n ? from_x[i] + odd : n - 1];
     }
     if (turn) strip_row(r, line, 0, W);
-    if (dim < 256) for (int i = 0; i < W; i++) { u32 x = line[i]; line[i] = 0xFF000000u | ((x & 0xFF) * dim >> 8) | ((((x >> 8) & 0xFF) * dim >> 8) << 8) | ((((x >> 16) & 0xFF) * dim >> 8) << 16); }
-    u64 other = dim < 256 || !was || !filled[k] || (r + frames / 2) % ANYWAY == 0 ? ~0ull : row_differs(was, line, W);
+    u64 other = !was || !filled[k] || (r + frames / 2) % ANYWAY == 0 ? ~0ull : row_differs(was, line, W);
     for (int g = 0; g < GROUPS; g++) {
       int from = g;
       while (g < GROUPS && other >> g & 1) g++;
@@ -487,8 +479,6 @@ static int give_up(const char *why, u32 a, u32 b)
   let_go(); mark(0); state = -1;
   return 0;
 }
-
-void plane_fade(void) { fade_start = GetTickCount() | 1; }      /* a day<->night change: dip the live map through black so the switch does not flash */
 
 int plane_draw(const cluster_picture *p, int turn)     /* 0: it does not work, now and until plane_forget */
 {
