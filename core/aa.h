@@ -68,6 +68,7 @@ typedef struct {
   int map_ahead;                                        /* so many of its pictures may be on their way unanswered; 0: one */
   int map_theme;                                       /* 0: by day and night as the big picture, 1: light, 2: dark, whatever the hour: the driver display is dark all day */
   int map_edge_x, map_edge_top, map_edge_y;            /* what is covered on it at each side, above and below: the map goes there, signs and text do not */
+  int map_touch;                                       /* 1: the phone is told that the driver display takes fingers, see aa_map_touch. A test */
   int silence;                                         /* ms without a word from the phone, nor an answer to a ping, until it is given up */
   int aac;                                             /* 1: the music is asked for as AAC with ADTS headers, a third of the size; 0: as plain samples */
   int sound_ahead;                                     /* pieces of sound the phone may send ahead; 0: 4 */
@@ -110,6 +111,7 @@ int aa_stage_of(const aa *s);
 
 int aa_map_coded(int w, int h, int *coded_w, int *coded_h);      /* the smallest size Android Auto has that holds w x h: its number, 0 if none does */
 void aa_touch(aa *s, int action, int index, const aa_point *p, int n);
+void aa_map_touch(aa *s, int action, int index, const aa_point *p, int n);      /* with map_touch: fingers on the driver display's map, in points of what is used of it */
 void aa_key(aa *s, int code, int down);
 int aa_voice(aa *s);                                   /* starts the assistant, as the voice button held in a car: 1 asked, -1 it listens already, 0 no phone */
 void aa_video_focus(aa *s, int ours);                  /* 1: show us, 0: the screen is another's */

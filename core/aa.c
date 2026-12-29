@@ -252,6 +252,9 @@ int aa_map_coded(int w, int h, int *coded_w, int *coded_h)
   return 0;
 }
 
+static int map_wide(const aa_config *c) { return c->map_pic_w ? c->map_pic_w : c->map_w; }      /* what is used of the map's picture */
+static int map_high(const aa_config *c) { return c->map_pic_w ? c->map_pic_h : AA_MAP_H; }
+
 /* What of a picture is not to be used, in the newer way. A phone that finds this no longer looks at the two margins beside it, so they are in it again. */
 static void more_of_it(pbw *v, int margin_w, int margin_h, int edge_x, int edge_top, int edge_y, int ours, int theme)     /* ours: what the phone leaves out as we show it. 1 the clock, 5 the next turn */
 {
@@ -315,6 +318,7 @@ static void send_services(aa *s)
     pb_int(&w, 6, 1); pb_int(&w, 7, 1);                /* screen 1; a cluster */
     add_service(&all, CH_MAP, 3, &w);
     pb_init(&w, b, sizeof b);
+    if (c->map_touch) { pb_init(&v, b2, sizeof b2); pb_int(&v, 1, map_wide(c)); pb_int(&v, 2, map_high(c)); pb_int(&v, 3, 1); pb_sub(&w, 2, &v); }
     pb_int(&w, 5, 1);
     add_service(&all, CH_MAP_INPUT, 4, &w);
   }
@@ -1045,13 +1049,13 @@ static u64 input_time(aa *s)
   return s->input_us;
 }
 
-void aa_touch(aa *s, int action, int index, const aa_point *p, int n)
+static void touch(aa *s, int ch, int wide, int high, int action, int index, const aa_point *p, int n)
 {
   u8 b[400], t[300], one[24]; pbw w, v, q;
-  if (!live(s) || !s->ch[CH_INPUT].open || n < 1 || n > 10) return;
+  if (!live(s) || !s->ch[ch].open || n < 1 || n > 10) return;
   pb_init(&v, t, sizeof t);
   for (int i = 0; i < n; i++) {
-    int x = p[i].x < 0 ? 0 : p[i].x >= s->conf.touch_w ? s->conf.touch_w - 1 : p[i].x, y = p[i].y < 0 ? 0 : p[i].y >= s->conf.touch_h ? s->conf.touch_h - 1 : p[i].y;
+    int x = p[i].x < 0 ? 0 : p[i].x >= wide ? wide - 1 : p[i].x, y = p[i].y < 0 ? 0 : p[i].y >= high ? high - 1 : p[i].y;
     pb_init(&q, one, sizeof one);
     pb_int(&q, 1, x); pb_int(&q, 2, y); pb_int(&q, 3, p[i].id);
     pb_sub(&v, 1, &q);
@@ -1060,9 +1064,12 @@ void aa_touch(aa *s, int action, int index, const aa_point *p, int n)
   pb_init(&w, b, sizeof b);
   pb_u64(&w, 1, input_time(s) * (s->conf.touch_micros ? 1 : 1000));      /* nanoseconds, see aa_config */
   pb_sub(&w, 3, &v);
-  send_pb(s, CH_INPUT, I_REPORT, &w);
-  if (action != AA_MOVE && s->n.touches++ < 40) say(s, AA_DETAIL, "[aa] > touch %s %d of %d at %d,%d", action == AA_DOWN || action == AA_DOWN_MORE ? "down" : "up", index, n, p[index < n ? index : 0].x, p[index < n ? index : 0].y);
+  send_pb(s, ch, I_REPORT, &w);
+  if (action != AA_MOVE && s->n.touches++ < 40) say(s, AA_DETAIL, "[aa] > %stouch %s %d of %d at %d,%d", ch == CH_INPUT ? "" : "map ", action == AA_DOWN || action == AA_DOWN_MORE ? "down" : "up", index, n, p[index < n ? index : 0].x, p[index < n ? index : 0].y);
 }
+
+void aa_touch(aa *s, int action, int index, const aa_point *p, int n) { touch(s, CH_INPUT, s->conf.touch_w, s->conf.touch_h, action, index, p, n); }
+void aa_map_touch(aa *s, int action, int index, const aa_point *p, int n) { if (s->conf.map_touch) touch(s, CH_MAP_INPUT, map_wide(&s->conf), map_high(&s->conf), action, index, p, n); }
 
 static int key(aa *s, int code, int down, int held)
 {

@@ -2682,6 +2682,7 @@ def story_137():
     start(); place(4); advance(4000); p = new_phone(); plug(p); check("up", session(p))
     v = dict(unpb(one(p.services[11][1], 4))); more = dict(unpb(v[11]))
     check("the live map is offered at the size that was chosen", v[5] == 110, v)
+    check("the page shows it as a zoom, and the phone is told of no fingers on that display", props["mapZoom"] == 79 and props["mapTouch"] == 0 and one(p.services[12][1], 2) is None, (props["mapZoom"], p.services[12]))
     check("and the phone is asked to draw it dark", more.get(4) == 2, more)
     check("the big picture goes by the car all the same: light by day", dict(unpb(dict(unpb(one(p.services[1][1], 4))).get(11, b""))).get(4) == 1)
     check("a size and a theme that cannot be, further down in the file, are not taken", "live_map_dpi" in the_log() and "map_theme" in the_log(), [l for l in the_log().splitlines() if "[settings]" in l][-4:])
@@ -2689,8 +2690,12 @@ def story_137():
     advance(4000); Car.signals = True; Car.signal = 2; advance(6000); check("dusk, with phone_bars = 2: the phone is asked to draw its bars dark, into a picture that has run a while", bars(p)[-1:] == [2], bars(p))
     unplug(); advance(2500)                                  # as seen in a car: the phone said nothing more after it
     t = open(os.path.join(DATA, "settings.txt")).read(); check("a phone that goes right after that is not asked it again: the theme as it connects, from now on", "phone_bars = 1" in t and "does not bear another theme" in the_log(), t[-300:])
+    emit("command(int,int)", 30, 130); emit("command(int,int)", 30, 171); emit("command(int,int)", 30, 59); advance(300)
+    check("Map zoom at 130%: kept, and what cannot be is not", props["mapZoom"] == 130 and "live_map_dpi = 182" in open(os.path.join(DATA, "settings.txt")).read(), props["mapZoom"])
     p = new_phone(); plug(p); check("up again, dark from the start", session(p) and dict(unpb(dict(unpb(one(p.services[1][1], 4)))[11])).get(4) == 2)
     Car.signal = 1; advance(9000); check("and at dawn its bars stay as they are", 1 not in bars(p), bars(p)); unplug(); advance(2500)
+    check("and the phone is told the zoom", dict(unpb(one(p.services[11][1], 4)))[5] == 182)
+    emit("command(int,int)", 31, 1); advance(800); check("a pinch without the test: nothing is sent", not p.map_touches and "no live map that takes fingers" in the_log(), p.map_touches)
 
 
 def story_138():
@@ -2906,6 +2911,27 @@ def story_155():
     if CPU == "A15": check("of another version: no second one beside it, and it is told nothing", not Hud.loads and not Hud.turn()["active"] and "another version (9)" in the_log())
     else: check("of this version: it is used as it is", not Hud.loads and Hud.turn()["active"] == 1 and "the helper is there already" in the_log(), Hud.turn())
     unplug(); advance(2500)
+
+
+def story_156():
+    """a test that settings.txt switches on: the phone is told that the driver display takes fingers, and Map zoom sends it a pinch"""
+    d = os.path.join(UNIT, "UH7", "AAProdigy"); os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, "settings.txt"), "w", newline="").write("driver_display_map = 3\r\nlive_map_touch = 1\r\n")
+    start(); place(4); advance(4000); check("the page has the buttons", props["mapTouch"] == 1)
+    emit("command(int,int)", 31, 1); advance(500); check("without a phone nothing happens", "no live map that takes fingers" in the_log())
+    p = new_phone(); plug(p); check("up", session(p)); advance(500)
+    check("the driver display takes fingers, on all of the 640x480 that is used", dict(unpb(one(p.services[12][1], 2))) == {1: 640, 2: 480, 3: 1}, p.services[12])
+    free = [dict(unpb(m[1])) for m in unpb(dict(unpb(one(p.services[11][1], 4)))[11]) if m[0] == 3][0]; y = (free[1] + 480 - free[2]) // 2
+    wide = lambda t: t[2][1][0] - t[2][0][0]
+    def pinch(way, first, last):
+        p.map_touches.clear(); emit("command(int,int)", 31, way); advance(60); emit("command(int,int)", 31, 1 - way); advance(900); t = p.map_touches; two = t[1:-1]
+        check("zoom %s: one finger down, the other, and both up again" % ("in" if way else "out"), [x[0] for x in t] == [0, 5] + [2] * 13 + [6, 1] and [x[1] for x in t][1] == 1 and len(t[0][2]) == len(t[-1][2]) == 1 and all(len(x[2]) == 2 for x in two), [x[0] for x in t])
+        check("from %d points apart to %d, evenly, around the middle of what the gauges leave free" % (first, last), wide(two[0]) == first and wide(two[-1]) == last and sorted((wide(x) for x in two), reverse=first > last) == [wide(x) for x in two] and all(x[2][0][0] + x[2][1][0] == 640 and {q[1] for q in x[2]} == {y} for x in two), (y, two))
+        check("the fingers rest before they go", len({wide(x) for x in two[-4:]}) == 1)
+    pinch(1, 120, 240); pinch(0, 240, 120)
+    check("the big screen has felt none of it", not p.touches, p.touches)
+    p.map_touches.clear(); emit("command(int,int)", 31, 1); advance(100); unplug(); advance(3000); p = new_phone(); plug(p); check("the cable pulled in the middle of it: the next connection is as ever", session(p)); advance(1000)
+    check("and nothing of the old pinch goes on there", not p.map_touches, p.map_touches); pinch(1, 120, 240); unplug(); advance(2500)
 
 
 try:

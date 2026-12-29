@@ -58,7 +58,7 @@ typedef struct {
                                                           a roundabout's exit where the message for our card does not (Waze). On the Advanced screen as "Turn by turn" */
   int wifi_aac;                                        /* 1: over Wi-Fi the music is asked for as AAC, which is much smaller; switched off by itself with a phone that sends none that can be used */
   int card_transparency;                               /* of the card with the next turn on the live map (strip.c), in percent: 0 hides the map behind it, 100 leaves only what is written */
-  int live_dpi;                                        /* how large things are on the live map; 140 is what was seen in a car */
+  int live_dpi;                                        /* how large things are on the live map, and so how much road is on it: "Map zoom" on the settings page, where 140, seen in a car, is 100% */
   int live_area;                                       /* how much of the live map the driver display's theme leaves free. 0: as the car's own theme, with the gauges over both sides;
                                                           1: a theme with a larger opening; 2: all of the plane; 3: a picture of live_w x live_h. The phone lays its map and signs out for it */
   int live_w, live_h;                                  /* 0: the live map is asked for as 640x480, the size of the plane. Else, with live_area 3, a picture of this size, for a driver display that
@@ -79,10 +79,12 @@ typedef struct {
   int song_alone;                                      /* 1: with map_song, the song is there without the map. The phone goes on drawing its map, and strip.c paints it over: so the way to the display is the same */
   int hud_guidance;                                    /* 1: the next turn on the head-up display and in the driver display's own place for it (hud.c), in a car that has a head-up display. Off as it comes */
   int car_position;                                    /* 1: the phone is offered the position from the car's own GPS (an IHU 3.2). 0, as it comes: the phone uses its own */
+  int live_touch;                                      /* 1: a test. The phone is told that the driver display takes fingers, and Map zoom on the settings page sends a pinch. settings.txt only */
 } settings;
 extern settings g_set;
 void settings_load(void);
 void settings_save(void);
+extern volatile u32 settings_taken;                    /* how often settings came from a stick */
 int settings_text(const char *text, u32 n);            /* takes over what is in it; how many lines were understood */
 
 /* ---- usb.c ---- */
@@ -128,6 +130,7 @@ void session_key(int code);                            /* down and up */
 int session_voice(void);                               /* see aa_voice */
 void session_touch_tick(void);                          /* now and then: fingers that went are told */
 void session_touch(int kind, int id, int x, int y);    /* kind 0 down, 1 up, 2 moved, 3: that was all of a move; x, y within the picture on the screen, in 1/10000 */
+void session_map_pinch(int in);                        /* with live_touch: two fingers go apart (1) or together (0) on the driver display's map */
 void session_show(void);
 void session_video_again(void);
 int  car_small_display(void);                           /* 1: the car says it has the 8-inch one, which shows no picture of an app. Never on an IHU 3.0 */

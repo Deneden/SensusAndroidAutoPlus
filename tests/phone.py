@@ -69,7 +69,7 @@ class Phone:
         self.silent = False                                # answers nothing, as a phone whose user has not said yes
         self.largest_frame = 0
         self.slow = False                                  # does not say that it has got the microphone's sound
-        self.mic, self.acks, self.touches, self.keys, self.holds = b"", {}, [], [], []
+        self.mic, self.acks, self.touches, self.keys, self.holds, self.map_touches = b"", {}, [], [], [], []
 
     # ---- sending ----
     def frame(self, ch, flags, data, total=None):
@@ -151,6 +151,8 @@ class Phone:
                 self.mic += m[8:]
                 if not self.slow: self.message(7, 0x8004, pb((1, 0), (2, 1)))
             elif mid == 0x8004 and ch in (1, 4, 5, 6, 11): self.acks[ch] = self.acks.get(ch, 0) + one(m, 2)
+            elif ch == 12 and mid == 0x8001:
+                t = unpb(one(m, 3)); self.map_touches.append((one(t, 3), one(t, 2), [tuple(one(unpb(p), i, 0) for i in (1, 2, 3)) for f, p in t if f == 1]))
             elif ch == 2 and mid == 0x8001:
                 t, k = one(m, 3), one(m, 4)
                 if t:
