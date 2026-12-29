@@ -1,5 +1,11 @@
 /* mic.c - the car's microphone, 16 kHz mono, for as long as the phone wants it. A phone does not work with a unit that has none (Android
- * Auto 18.2 hangs up: "No audio/mic"), so one is always offered: switched off, or taken by the car, the phone gets silence. */
+ * Auto 18.2 hangs up: "No audio/mic"), so one is always offered: switched off, or while it does not work, the phone gets silence.
+ *
+ * It is opened and closed, and the car is not asked for it: the car's own Android Auto does the same. Asked for
+ * (RequestAudioInputEntertainment), it is "information source 12", and while an app has that one the car's HMI manager refuses a telephone
+ * call its sound: nobody hears anybody. And what the car has given it takes back, for its own voice control say, in the middle of a
+ * question. Nor is the noise canceler asked for (RequestStartNoiseCanceler): it sets the mode of the one microphone that calls have too,
+ * and nothing sets it back. */
 #include "unit.h"
 typedef struct { WORD tag, channels; DWORD rate, bytes_per_second; WORD block, bits, extra; } wave_format;
 typedef struct wave_header { char *data; DWORD length, recorded, user, flags, loops; struct wave_header *next; DWORD reserved; } wave_header;
@@ -15,26 +21,25 @@ static int (*w_open)(HANDLE *, UINT, const wave_format *, DWORD, DWORD, DWORD);
 static int (*w_prepare)(HANDLE, wave_header *, UINT), (*w_unprepare)(HANDLE, wave_header *, UINT), (*w_add)(HANDLE, wave_header *, UINT);
 static int (*w_start)(HANDLE), (*w_reset)(HANDLE), (*w_close)(HANDLE);
 
-static void silence(const char *why)
+static void silence(u32 ms)                            /* 0: as long as the phone listens */
 {
   static const short none[SAMPLES];
-  LOG("[mic] the phone gets silence: %s", why);
-  while (wanted) { session_mic(none, SAMPLES); Sleep(SAMPLES / 16); }
+  u32 t0 = GetTickCount();
+  while (wanted && (!ms || GetTickCount() - t0 < ms)) { session_mic(none, SAMPLES); Sleep(SAMPLES / 16); }
 }
 
-static void listen(void)
+/* 1: until the phone has heard enough, or it was switched off; 0: it does not open, or has stopped */
+static int listen(void)
 {
   HANDLE in = 0;
   wave_format f = { 1, 1, 16000, 32000, 2, 16, 0 };
   u32 sent = 0, t0 = GetTickCount(), last = t0;
-  int e, peak = 0;
-  int ours = sound_mic(1);
+  int e, peak = 0, good = 1;
   DWORD device = sound_device(0, "the microphone");
-  if (!ours) LOG("[mic] opened all the same, to see what comes");
   e = w_open(&in, device, &f, 0, 0, 0);
   LOG("[mic] waveInOpen, device %d: %d (0 is good)", (int)device, e);
   if (e && device != 0xFFFFFFFFu) { e = w_open(&in, 0xFFFFFFFFu, &f, 0, 0, 0); LOG("[mic] waveInOpen, any device: %d", e); }
-  if (e) { sound_mic(0); silence("it cannot be opened"); return; }
+  if (e) return 0;
   for (int i = 0; i < BUFFERS; i++) {
     memset(&header[i], 0, sizeof header[i]);
     header[i].data = (char *)samples[i]; header[i].length = SAMPLES * 2;
@@ -43,11 +48,9 @@ static void listen(void)
   }
   e = w_start(in);
   LOGD("[mic] waveInStart: %d", e);
-  int lost = 0;
   for (int i = 0; wanted && g_set.mic; ) {
-    if (ours && !sound_mic_ours()) { lost = 1; LOG("[mic] the car has taken it"); break; }
     if (!(*(volatile DWORD *)&header[i].flags & DONE)) {
-      if (GetTickCount() - last > 2000) { last = GetTickCount(); LOGE("[mic] nothing has come from it for two seconds"); }
+      if (GetTickCount() - last > 1000) { LOGE("[mic] nothing has come from it for a second"); good = 0; break; }
       Sleep(5);
       continue;
     }
@@ -58,15 +61,14 @@ static void listen(void)
     if (n) session_mic(samples[i], n);
     sent += (u32)n;
     header[i].flags &= ~(DWORD)DONE; header[i].recorded = 0;
-    if ((e = w_add(in, &header[i], sizeof header[i]))) { LOGE("[mic] waveInAddBuffer: %d", e); break; }
+    if ((e = w_add(in, &header[i], sizeof header[i]))) { LOGE("[mic] waveInAddBuffer: %d", e); good = 0; break; }
     i = (i + 1) % BUFFERS;
   }
   w_reset(in);
   for (int i = 0; i < BUFFERS; i++) w_unprepare(in, &header[i], sizeof header[i]);
   w_close(in);
   LOG("[mic] closed: %u samples in %u ms, the loudest %d of 32767", sent, GetTickCount() - t0, peak);
-  sound_mic(0);
-  if (lost) silence("the car has taken it");
+  return good;
 }
 
 static DWORD mic_thread(void *unused)
@@ -80,7 +82,10 @@ static DWORD mic_thread(void *unused)
   for (;;) {
     WaitForSingleObject(wake, 1000);
     if (!wanted) continue;
-    if (can && g_set.mic) listen(); else silence(can ? "it is switched off" : "the unit has none that we know");
+    if (!can || !g_set.mic) { LOG("[mic] the phone gets silence: %s", can ? "it is switched off" : "the unit has none that we know"); silence(0); continue; }
+    sound_mic(1);
+    while (wanted && g_set.mic && !listen()) { LOG("[mic] opened again in half a second, silence for the phone until then"); silence(500); }
+    sound_mic(0);
   }
   return 0;
 }

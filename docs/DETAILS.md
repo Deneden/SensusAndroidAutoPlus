@@ -150,9 +150,8 @@ Made small, the app goes on showing Android Auto over the whole width, at the sa
 full screen back while it is still starting; then the app asks again, a few times at most, until it stays or you touch something in the small view. Off, it opens as the car opens it.
 
 ## The certificate
-A phone only talks to a car that shows a head unit certificate signed for Android Auto. Android Auto+ ships with the public one that aasdk, OpenAuto and the
-other open head units use (`assets/default-cert.pem` and `default-key.pem`, from [aasdk](https://github.com/opencardev/aasdk) — a widely shared certificate, "not a
-secret", Google-issued to a radio maker). So out of the box you bring nothing, and the phone that accepted it in testing was an ordinary one.
+A phone only talks to a car that shows a head unit certificate signed for Android Auto. Android Auto+ ships with the public one
+reused from [OpenAuto Prodigy](https://github.com/mrmees/openauto-prodigy) (`assets/default-cert.pem` and `default-key.pem`). So out of the box you bring nothing, and the phone that accepted it in testing was an ordinary one.
 
 It is shared, so Google could in principle revoke it one day. To use your own instead, put a matching `headunit.crt` and `headunit.key` on a USB stick in a
 folder named `AAProdigy`; the app takes them over and they override the built-in one.
@@ -164,7 +163,7 @@ phone the app cannot find on its own — not the network's gateway, not a usual 
 `take_over` 0/1/2 (0: never switch the phone over ourselves, 2: dare it once more after a take-over from the car's own Android Auto went wrong; take the stick out afterwards), `guidance_over_radio` 0/1,
 `from_car_start` 0/1/2 (only the [build for the 3.0](#beside-the-cars-own-android-auto): the service that keeps the car's own Android Auto from the phone while the app is closed. 0: on an IHU 3.0 only, 1: on, 2: off),
 `pictures_ahead` 1-10, `decoder_30` 0/1 (an IHU 3.0; 1: the test decoder `vdp.c`), `protocol` 1-7 (version 1.x; with the live map see above), `map_card` 0/1 (1: the phone draws the next turn into the live map itself), `card_transparency` 0-100 (percent, of our card there; also *Transparency* on the settings page), `song_alone` 0/1 (1: with `map_song`, the song without the map), `map_song` 0/1 (1: the song with its cover below the live map; also *Music* on the settings page. With the next connection the phone keeps its map above it. Until the phone names a song the map has the whole height; a song that is paused stays there. If `live_map_edge_top` and `live_map_edge_bottom` leave no room for it, it is not shown, and the log says so),
-`live_map_dpi` 80-240 (how large the phone draws things on the live map, 140 unless set; smaller is smaller; our card with the turn keeps its size), `map_theme` 0/1/2 (the driver display's map by day and night as the car, always light, always dark; seen to work with a Pixel 10, other phones have not been tried),
+`live_map_dpi` 80-240 (how large the phone draws things on the live map, 140 unless set; smaller is smaller, with more road on the map; also *Map zoom* on the settings page, where 140 is 100%; our card with the turn keeps its size), `live_map_touch` 0/1 (1: a test. The phone is told that the driver display takes fingers, and *Map zoom* has the buttons − and + that send it a pinch at once; whether a phone's map answers is not known), `map_theme` 0/1/2 (the driver display's map by day and night as the car, always light, always dark; seen to work with a Pixel 10, other phones have not been tried),
 `hide_clock` 0/1, `right_hand_drive` 0/1, `bluetooth_address`, `keep_pictures` 0/1, `full_screen` 0/1, `small_layout` 0/1 (0: the phone is not asked to fit into the small view)
 
 ## Logs

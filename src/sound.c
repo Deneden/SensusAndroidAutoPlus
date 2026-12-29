@@ -89,10 +89,10 @@ static int speaking(void) { return waiting(AA_GUIDANCE) || waiting(AA_SPEECH); }
 /* ---- whose the sound is ---- */
 typedef unsigned char (*member)(void *);               /* a bool member function: only the low byte counts */
 static void *resources, *media;
-static member ask, stopped, ask_info, give_info, ask_mic, give_mic;
-static unsigned char (*device_id)(void *, int, DWORD *), (*mute)(void *, int), (*cancel_noise)(void *);
-static volatile int info_ours, mic_ours, returned, wish, wish_new, quiet;
-static volatile int mic_on;                            /* the phone listens: the car's source for directions is not asked for meanwhile, the microphone keeps its way */
+static member ask, stopped, ask_info, give_info;
+static unsigned char (*device_id)(void *, int, DWORD *), (*mute)(void *, int);
+static volatile int info_ours, returned, wish, wish_new, quiet;
+static volatile int mic_on;                            /* the phone listens: the car's source for directions is not asked for meanwhile */
 
 /* AbstractQVICIFResourceStatCallBack: a destructor and 13 calls, each with one answer. They may come on any thread; the answers
  * to a question come on ours, before the question returns. */
@@ -107,9 +107,9 @@ CALL(6, "its sound has changed", int was = sound_ours; sound_ours = a; if (a && 
 CALL(7, "first microphone", (void)a)
 CALL(8, "first microphone given back", (void)a)
 CALL(9, "first microphone has changed", (void)a)
-CALL(10, "microphone", mic_ours = a)
-CALL(11, "microphone given back", mic_ours = 0)
-CALL(12, "microphone has changed", mic_ours = a)
+CALL(10, "microphone", (void)a)                         /* never asked for, see mic.c */
+CALL(11, "microphone given back", (void)a)
+CALL(12, "microphone has changed", (void)a)
 CALL(13, "something else", (void)a)
 static void *const calls[14] = { (void *)call0, (void *)call1, (void *)call2, (void *)call3, (void *)call4, (void *)call5, (void *)call6,
                                  (void *)call7, (void *)call8, (void *)call9, (void *)call10, (void *)call11, (void *)call12, (void *)call13 };
@@ -125,11 +125,8 @@ static int find_owner(void)
   stopped = qvi("?ReportStoppedOutEntertainment@QVICIFResourceStat@@QBA_NXZ");
   ask_info = qvi("?RequestAudioOutputInfotainment@QVICIFResourceStat@@QBA_NXZ");
   give_info = qvi("?ReleaseAudioOutputInfotainment@QVICIFResourceStat@@QBA_NXZ");
-  ask_mic = qvi("?RequestAudioInputEntertainment@QVICIFResourceStat@@QBA_NXZ");
-  give_mic = qvi("?ReleaseAudioInputEntertainment@QVICIFResourceStat@@QBA_NXZ");
   device_id = qvi("?GetWaveDeviceId@QVICIFMedia@@QBA_NW4QVICIF_SOUND_WAVE_DEVICE_TYPE@1@PAK@Z");
   mute = qvi("?RequestSetMuteStatus@QVICIFMedia@@QAA_N_N@Z");
-  cancel_noise = qvi("?RequestStartNoiseCanceler@QVICIFMedia@@QAA_NXZ");
   if (!stat || !med || !listen || !ask || !stopped || !device_id || !mute) return 0;
   if (!(resources = stat()) || !(media = med())) return 0;
   int heard = listen(resources, listener) & 0xFF;
@@ -137,19 +134,7 @@ static int find_owner(void)
   return heard;
 }
 
-int sound_mic_ours(void) { return mic_ours; }
-int sound_mic(int on)
-{
-  __atomic_store_n(&mic_on, on != 0, __ATOMIC_RELEASE);
-  for (int i = 0; i < 40 && !__atomic_load_n(&owner_ready, __ATOMIC_ACQUIRE); i++) Sleep(25);
-  if (!resources || !ask_mic) return !resources;       /* nobody to ask: just try */
-  if (!on) { int r = give_mic ? give_mic(resources) & 0xFF : 0; LOGD("[mic] given back: %d", r); mic_ours = 0; return 0; }
-  int r = ask_mic(resources) & 0xFF;
-  for (int i = 0; i < 20 && !mic_ours; i++) Sleep(25);
-  LOG("[mic] asked the car for it: %d, it is %s", r, mic_ours ? "ours" : "not ours");
-  if (mic_ours && cancel_noise) LOGD("[mic] noise canceler: %d", cancel_noise(media) & 0xFF);
-  return mic_ours;
-}
+void sound_mic(int on) { __atomic_store_n(&mic_on, on != 0, __ATOMIC_RELEASE); }
 
 DWORD sound_device(int type, const char *what)
 {
@@ -283,6 +268,10 @@ static int play_on(int music)
   HANDLE out = 0;
   int e = 0, result = 1, k;
   u32 written = 0, asked = GetTickCount(), idle = asked, short_of = 0;
+  if (music && info_ours) {                            /* what is spoken is mixed into the music from here on: the second output is not held beside it */
+    LOG("[sound] the second output is given back, the music has the sound: %d", give_info ? give_info(resources) & 0xFF : -1);
+    info_ours = info_kept = 0;
+  }
   DWORD device = sound_device(music ? 4 : 3, music ? "music" : "the second output");
   for (k = 0; k < 2; k++) {
     wave_format f = { 1, 2, tries[k], tries[k] * 4, 4, 16, 0 };

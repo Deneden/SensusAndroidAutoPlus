@@ -102,6 +102,8 @@ Item {
     property int mapWidth: 0                        // the live map's picture in a size of its own, for a driver display theme that shows more; 0: 640x480
     property int mapHeight: 0
     property int turnCard: 1                        // the next turn on the live map: 0 our card, 1 the one the phone draws itself
+    property int mapZoom: 100                       // of the live map, in percent: more is nearer
+    property int mapTouch: 0                        // 1: a test, the zoom is two buttons that send a pinch to the phone at once
     property int hudGuidance: 0                     // 1: the next turn on the windscreen's head-up display, in a car that has one
     property int carPosition: 0                     // 1: the phone is offered the position from the car's own GPS; not on an IHU 3.0
     property int turnPictures: 1                    // 1: a roundabout is shown with the navigation app's own picture
@@ -366,16 +368,26 @@ Item {
             Column {
                 objectName: "driverRows"; visible: plane.side === 1
                 width: parent.width; spacing: 12
-                Flip { objectName: "maps"; width: parent.width; height: 112; name: "Map"; now: plane.mapThere ? 1 : 0; onPicked: plane.pickMaps(value)
+                Flip { objectName: "maps"; width: parent.width; height: 96; name: "Map"; now: plane.mapThere ? 1 : 0; onPicked: plane.pickMaps(value)
                        hint: plane.smallDisplay ? "Only the turns: a map needs the 12.3-inch display" : now && plane.mapHeld ? "Stopped after a restart. Turn off and on to retry."
                        : now && plane.mapView >= 0 && plane.mapView !== 2 ? "No map there? Set its application to Map in the car" : "Set the driver display application to Map" }
-                Flip { objectName: "song"; visible: !plane.smallDisplay; width: parent.width; height: 112; name: "Music"; hint: rows.mapped ? "The song, below the map" : now && plane.mapHeld ? "Stopped after a restart. Turn off and on to retry." : "The song with its cover"; now: plane.songThere ? 1 : 0; onPicked: plane.pickSong(value) }
-                Slide { objectName: "transparency"; visible: rows.mapped && plane.turnCard === 0; width: parent.width; height: 112; name: "Transparency"; hint: "Turn card on the map"; now: plane.transparency; onPicked: plane.command(16, value) }
+                Flip { objectName: "song"; visible: !plane.smallDisplay; width: parent.width; height: 96; name: "Music"; hint: rows.mapped ? "The song, below the map" : now && plane.mapHeld ? "Stopped after a restart. Turn off and on to retry." : "The song with its cover"; now: plane.songThere ? 1 : 0; onPicked: plane.pickSong(value) }
+                Slide { objectName: "mapZoom"; visible: rows.mapped && plane.mapTouch === 0; width: parent.width; height: 80; name: "Map zoom"; hint: "Lower: more road"; now: plane.mapZoom; lo: 60; hi: 170; by: 5; onPicked: { plane.command(30, value); plane.askAnew(); } }
                 Card {
-                    objectName: "turnCard"; visible: rows.mapped; width: parent.width; height: 88
-                    Choice { width: parent.width; height: 88; name: "Turn by turn"; values: [0, 1]; texts: ["Ours", "App's"]; now: plane.turnCard; onPicked: plane.command(25, value) }
+                    objectName: "mapPinch"; visible: rows.mapped && plane.mapTouch === 1; width: parent.width; height: 80
+                    Text { x: 24; height: parent.height; verticalAlignment: Text.AlignVCenter; text: "Map zoom (test)"; color: plane.ink; font.pixelSize: 27 }
+                    Row {
+                        anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter } spacing: 12
+                        Press { width: 130; height: 60; label: "\u2212"; onHit: plane.command(31, 0) }
+                        Press { width: 130; height: 60; label: "+"; onHit: plane.command(31, 1) }
+                    }
                 }
-                Flip { objectName: "hudGuidance"; width: parent.width; height: 100; name: "Head-up display"; hint: "The next turn, in a car that has one"; now: plane.hudGuidance; onPicked: plane.command(29, value) }
+                Slide { objectName: "transparency"; visible: rows.mapped && plane.turnCard === 0; width: parent.width; height: 80; name: "Transparency"; hint: "Turn card on the map"; now: plane.transparency; onPicked: plane.command(16, value) }
+                Card {
+                    objectName: "turnCard"; visible: rows.mapped; width: parent.width; height: 80
+                    Choice { width: parent.width; height: 80; name: "Turn by turn"; values: [0, 1]; texts: ["Ours", "App's"]; now: plane.turnCard; onPicked: plane.command(25, value) }
+                }
+                Flip { objectName: "hudGuidance"; width: parent.width; height: 84; name: "Head-up display"; hint: "The next turn, in a car that has one"; now: plane.hudGuidance; onPicked: plane.command(29, value) }
             }
         }
 

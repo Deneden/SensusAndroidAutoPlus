@@ -214,7 +214,7 @@ gl_calls = {}
 
 
 class Car:
-    sound_free, second_free, mic_free, listener, hu, night = True, False, True, 0, 0, 0
+    sound_free, second_free, mic_free, mic_works, mic_flows, listener, hu, night = True, False, True, True, True, 0, 0, 0
     place, place_asked = 0, 0                          # who hears the position; whether it was asked for
     signal, signals = 0, False                         # day or night as the car tells it: 0 not yet, 1 day, 2 night; whether anybody listens
     log, played, mic_open, mic_add, ends = [], {}, 0, [], {}
@@ -691,7 +691,9 @@ def on_call(_uc, at, _size, _):
         Car.ends[0] = max(Car.ends.get(0, 0), now) + length / 4 / Car.rate * 1000
         wave_done.append((Car.ends[0], arg(1)))
     elif n == "waveOutClose": Car.log.append(("close",))
-    elif n == "waveInOpen": w32(arg(0), 78); Car.mic_open = 1; Car.log.append(("mic", arg(1))); Car.mic_at = now
+    elif n == "waveInOpen":
+        if Car.mic_works: w32(arg(0), 78); Car.mic_open = 1; Car.log.append(("mic", arg(1))); Car.mic_at = now
+        else: Car.log.append(("mic fails", arg(1))); r = 4
     elif n == "waveInClose": Car.mic_open = 0; Car.mic_add.clear()
     elif n == "waveInAddBuffer": Car.mic_add.append(arg(1))
     # the firewall, and the unit's network framework
@@ -755,9 +757,11 @@ def on_call(_uc, at, _size, _):
     elif n.startswith("?SetOnEventCallback"): Car.listener = arg(1); r = 1
     elif n.startswith("?AddEventCallback@QVICIFHUInfo"): Car.hu = arg(1); r = 1
     elif n.startswith(("?RequestAudioOutputE", "?RequestAudioOutputI", "?RequestAudioInputE")):       # it asks the listener, on the same thread, before it returns
+        if "InputE" in n: Car.log.append(("claims", "microphone"))
         slot, yes = (4, Car.sound_free) if "OutputE" in n else (1, Car.second_free) if "OutputI" in n else (10, Car.mic_free)
         uc.reg_write(R[0], Car.listener); uc.reg_write(R[1], int(yes)); uc.reg_write(UC_ARM_REG_PC, u32(u32(Car.listener) + 4 * slot))
         return
+    elif n.startswith("?RequestStartNoiseCanceler"): Car.log.append(("mode", "microphone")); r = 1
     elif n.startswith("?ReleaseAudio"): Car.log.append(("gives", n[13:25])); r = 1
     elif n.startswith("?GetWaveDeviceId"): w32(arg(2), 5 if arg(1) == 4 else 20 + arg(1)); r = 1
     elif n.startswith("?RequestSetMuteStatus"): Car.log.append(("mute", arg(1))); r = 1
@@ -948,7 +952,7 @@ def advance(ms):
         usb_time()
         if Usb.back_at and now >= Usb.back_at: Usb.back_at = 0; attach(); Usb.phone = Usb.phone if Usb.phone.stage == "greeting" else new_phone()
         for x in [x for x in wave_done if x[0] <= now]: wave_done.remove(x); w32(x[1] + 16, u32(x[1] + 16) | 1)
-        if Car.mic_open and Car.mic_add and now >= Car.mic_at + 64:
+        if Car.mic_open and Car.mic_add and Car.mic_flows and now >= Car.mic_at + 64:
             Car.mic_at += 64; b = Car.mic_add.pop(0); uc.mem_write(u32(b), struct.pack("<1024h", *[(i * 9) % 2000 - 1000 for i in range(1024)])); w32(b + 8, 2048); w32(b + 16, 1)
         ran = False
         for t in list(threads):
@@ -964,7 +968,7 @@ def advance(ms):
         if now >= end: return
         soon = [end] + [t.wake for t in threads if t.wake > now] + [t[1] for t in timers.values() if t[1] > now] + [x[0] for x in wave_done]
         soon += [t for t in (Usb.back_at, Usb.enum_at, Usb.delete_at, Usb.disable_at, Usb.unheard) if t]
-        if Car.mic_open: soon.append(Car.mic_at + 64)
+        if Car.mic_open and Car.mic_flows: soon.append(Car.mic_at + 64)
         now = max(now + .01, min(soon))
 
 
@@ -1263,6 +1267,9 @@ def story_4():
     s = struct.unpack("<%dh" % (len(Car.played.get(23, b"")) // 2), Car.played.get(23, b"")); n = sum(v == 8750 for v in s) / 2 / 48000      # 5000 at the voice volume as it comes, 175%
     check("on the second output, %.2f of 1.00 s" % n, .93 < n < 1.03 and not Car.played.get(5))
     check("which is given back", Car.log[-1] == ("gives", "OutputInfota"), Car.log[-3:])
+    # spoken over the radio, and then the music is ours, without the phone having given the first back
+    p.message(0, 18, pb((1, 3))); advance(600); given = Car.log.count(("gives", "OutputInfota")); Car.sound_free = True
+    p.message(0, 18, pb((1, 1))); advance(1500); check("music after a direction: the second output is given back", p.last(0, 19) == [(1, 1), (2, 0)] and Car.log.count(("gives", "OutputInfota")) == given + 1, Car.log[-4:])
     t = the_log(); check("mistakes in the settings are named", "nonsense is not known" in t and "microphone = 7 is not possible" in t)
     emit("command(int,int)", 3, 480); check("a setting changed by hand is kept", "resolution = 480" in open(os.path.join(DATA, "settings.txt")).read())
 
@@ -1750,8 +1757,14 @@ def story_17():
     ask(1); advance(2500); check("but not opened: the phone gets silence, as fast as sound (%d ms)" % (len(p.mic) // 32), not Car.mic_open and not [x for x in Car.log if x[0] == "mic"] and not any(p.mic) and 1000 <= len(p.mic) // 32 <= 2600, len(p.mic) // 32)
     ask(0); advance(300); n = len(p.mic); advance(500); check("until it has heard enough", len(p.mic) == n)
     emit("command(int,int)", 7, 1); advance(200); ask(1); advance(1500); check("switched on, it is heard", Car.mic_open and any(p.mic[n:]))
-    tell_car(12, 0); advance(300); n = len(p.mic); advance(1000); check("the car takes it: closed at once, silence for the phone", not Car.mic_open and len(p.mic) > n and not any(p.mic[n:]), (Car.mic_open, len(p.mic) - n))
-    ask(0); advance(300); ask(1); advance(1500); check("asked anew it is there again", Car.mic_open); ask(0); advance(300); check("and closed", not Car.mic_open)
+    tell_car(12, 0); advance(300); n = len(p.mic); advance(1000); check("the car takes the microphone from whoever asked for it: we did not, the phone goes on hearing", Car.mic_open and len(p.mic) > n and any(p.mic[n:]), (Car.mic_open, len(p.mic) - n))
+    ask(0); advance(300); check("closed when the phone has heard enough", not Car.mic_open)
+    Car.mic_free = False; ask(1); advance(1500); n = len(p.mic); advance(1000); check("the car would refuse it to an app: heard all the same", Car.mic_open and any(p.mic[n:]))
+    Car.mic_flows = False; advance(1150); n = len(p.mic); advance(250); check("nothing comes from it any more: closed, silence for the phone", not Car.mic_open and len(p.mic) > n and not any(p.mic[n:]), (Car.mic_open, len(p.mic) - n))
+    Car.mic_flows = True; advance(600); n = len(p.mic); advance(1000); check("and opened again by itself, in the same question", Car.mic_open and any(p.mic[n:]), len(p.mic) - n); ask(0); advance(300)
+    Car.mic_works = False; n = len(p.mic); ask(1); advance(1500); check("it does not open: silence for the phone", not Car.mic_open and len(p.mic) > n and not any(p.mic[n:]), len(p.mic) - n)
+    Car.mic_works = True; advance(800); n = len(p.mic); advance(500); check("and heard as soon as it does", Car.mic_open and any(p.mic[n:])); ask(0); advance(300); check("and closed", not Car.mic_open)
+    check("a call is never refused its sound for us, nor its microphone changed: neither is asked for", not [x for x in Car.log if x[0] in ("claims", "mode")], Car.log)
     # another source takes the sound, at any moment: it must keep it, though the car would give it back to whoever asks
     p.message(0, 18, pb((1, 1))); until(lambda: p.last(0, 19)); p.message(4, 0x8001, pb((1, 1), (2, 0)))
     sent, t0 = 0, now
@@ -2670,6 +2683,7 @@ def story_137():
     start(); place(4); advance(4000); p = new_phone(); plug(p); check("up", session(p))
     v = dict(unpb(one(p.services[11][1], 4))); more = dict(unpb(v[11]))
     check("the live map is offered at the size that was chosen", v[5] == 110, v)
+    check("the page shows it as a zoom, and the phone is told of no fingers on that display", props["mapZoom"] == 79 and props["mapTouch"] == 0 and one(p.services[12][1], 2) is None, (props["mapZoom"], p.services[12]))
     check("and the phone is asked to draw it dark", more.get(4) == 2, more)
     check("the big picture goes by the car all the same: light by day", dict(unpb(dict(unpb(one(p.services[1][1], 4))).get(11, b""))).get(4) == 1)
     check("a size and a theme that cannot be, further down in the file, are not taken", "live_map_dpi" in the_log() and "map_theme" in the_log(), [l for l in the_log().splitlines() if "[settings]" in l][-4:])
@@ -2677,8 +2691,12 @@ def story_137():
     advance(4000); Car.signals = True; Car.signal = 2; advance(6000); check("dusk, with phone_bars = 2: the phone is asked to draw its bars dark, into a picture that has run a while", bars(p)[-1:] == [2], bars(p))
     unplug(); advance(2500)                                  # as seen in a car: the phone said nothing more after it
     t = open(os.path.join(DATA, "settings.txt")).read(); check("a phone that goes right after that is not asked it again: the theme as it connects, from now on", "phone_bars = 1" in t and "does not bear another theme" in the_log(), t[-300:])
+    emit("command(int,int)", 30, 130); emit("command(int,int)", 30, 171); emit("command(int,int)", 30, 59); advance(300)
+    check("Map zoom at 130%: kept, and what cannot be is not", props["mapZoom"] == 130 and "live_map_dpi = 182" in open(os.path.join(DATA, "settings.txt")).read(), props["mapZoom"])
     p = new_phone(); plug(p); check("up again, dark from the start", session(p) and dict(unpb(dict(unpb(one(p.services[1][1], 4)))[11])).get(4) == 2)
     Car.signal = 1; advance(9000); check("and at dawn its bars stay as they are", 1 not in bars(p), bars(p)); unplug(); advance(2500)
+    check("and the phone is told the zoom", dict(unpb(one(p.services[11][1], 4)))[5] == 182)
+    emit("command(int,int)", 31, 1); advance(800); check("a pinch without the test: nothing is sent", not p.map_touches and "no live map that takes fingers" in the_log(), p.map_touches)
 
 
 def story_138():
@@ -2903,6 +2921,27 @@ def story_155():
 
 
 def story_156():
+    """a test that settings.txt switches on: the phone is told that the driver display takes fingers, and Map zoom sends it a pinch"""
+    d = os.path.join(UNIT, "UH7", "AAProdigy"); os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, "settings.txt"), "w", newline="").write("driver_display_map = 3\r\nlive_map_touch = 1\r\n")
+    start(); place(4); advance(4000); check("the page has the buttons", props["mapTouch"] == 1)
+    emit("command(int,int)", 31, 1); advance(500); check("without a phone nothing happens", "no live map that takes fingers" in the_log())
+    p = new_phone(); plug(p); check("up", session(p)); advance(500)
+    check("the driver display takes fingers, on all of the 640x480 that is used", dict(unpb(one(p.services[12][1], 2))) == {1: 640, 2: 480, 3: 1}, p.services[12])
+    free = [dict(unpb(m[1])) for m in unpb(dict(unpb(one(p.services[11][1], 4)))[11]) if m[0] == 3][0]; y = (free[1] + 480 - free[2]) // 2
+    wide = lambda t: t[2][1][0] - t[2][0][0]
+    def pinch(way, first, last):
+        p.map_touches.clear(); emit("command(int,int)", 31, way); advance(60); emit("command(int,int)", 31, 1 - way); advance(900); t = p.map_touches; two = t[1:-1]
+        check("zoom %s: one finger down, the other, and both up again" % ("in" if way else "out"), [x[0] for x in t] == [0, 5] + [2] * 13 + [6, 1] and [x[1] for x in t][1] == 1 and len(t[0][2]) == len(t[-1][2]) == 1 and all(len(x[2]) == 2 for x in two), [x[0] for x in t])
+        check("from %d points apart to %d, evenly, around the middle of what the gauges leave free" % (first, last), wide(two[0]) == first and wide(two[-1]) == last and sorted((wide(x) for x in two), reverse=first > last) == [wide(x) for x in two] and all(x[2][0][0] + x[2][1][0] == 640 and {q[1] for q in x[2]} == {y} for x in two), (y, two))
+        check("the fingers rest before they go", len({wide(x) for x in two[-4:]}) == 1)
+    pinch(1, 120, 240); pinch(0, 240, 120)
+    check("the big screen has felt none of it", not p.touches, p.touches)
+    p.map_touches.clear(); emit("command(int,int)", 31, 1); advance(100); unplug(); advance(3000); p = new_phone(); plug(p); check("the cable pulled in the middle of it: the next connection is as ever", session(p)); advance(1000)
+    check("and nothing of the old pinch goes on there", not p.map_touches, p.map_touches); pinch(1, 120, 240); unplug(); advance(2500)
+
+
+def story_158():
     """the sound is still the app's but no music has been asked for: a direction that the phone is allowed to speak is heard"""
     def direction(p):
         """the phone asks to speak, does so for 400 ms and gives the sound back: is it allowed, and how loud is what the car then plays"""

@@ -54,7 +54,7 @@ class Host(C.Structure):
 
 
 class Config(C.Structure):
-    _fields_ = [(n, C.c_int) for n in "width height fps margin_w margin_h dpi touch_w touch_h unacked rhd mic hide_clock map_dpi map_w map_pic_w map_pic_h map_beside map_ahead map_theme map_edge_x map_edge_top map_edge_y silence aac sound_ahead location turn_pictures touch_micros ui_theme".split()] + \
+    _fields_ = [(n, C.c_int) for n in "width height fps margin_w margin_h dpi touch_w touch_h unacked rhd mic hide_clock map_dpi map_w map_pic_w map_pic_h map_beside map_ahead map_theme map_edge_x map_edge_top map_edge_y map_touch silence aac sound_ahead location turn_pictures touch_micros ui_theme".split()] + \
                [("bluetooth", C.c_char * 20), ("protocol", C.c_int), ("name", C.c_char * 40), ("version", C.c_char * 24), ("seed", C.c_ubyte * 32)]
 
 

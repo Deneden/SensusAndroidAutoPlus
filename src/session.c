@@ -20,6 +20,7 @@ static aa_counts before;
 static int aac_asked, aac_proven, aac_refused, got_to;   /* this session's music is asked for as AAC; it came once; a phone broke off over it, or so it seems; the last stage */
 static u32 runs_at;
 static const char *volatile plain_why;                 /* session_plain_sound */
+static struct { int on, in, step, x, y; } pinch;       /* session_map_pinch: whether the phone knows of fingers there, which way, how far it is (0: none under way), and around which point */
 static u32 far_at;                                     /* when the phone last said how far it is */
 
 /* ---- what the screen shows ---- */
@@ -308,7 +309,7 @@ void session_open(int wireless)
     c.map_edge_x = g_set.live_edge_x >= 0 ? g_set.live_edge_x : cov[0]; c.map_edge_top = g_set.live_edge_top >= 0 ? g_set.live_edge_top : cov[1]; c.map_edge_y = g_set.live_edge_y >= 0 ? g_set.live_edge_y : cov[2];
     if (c.map_edge_x > 300) c.map_edge_x = 300;        /* something of 640x480 stays */
     if (c.map_edge_top + c.map_edge_y > 400) { c.map_edge_top = 44; c.map_edge_y = 72; }
-    LOG("[session] the live map: the phone is told that %d points at each side, %d above and %d below are covered on the driver display (area %d)", c.map_edge_x, c.map_edge_top, c.map_edge_y, g_set.live_area);
+    LOG("[session] the live map: %d dpi; the phone is told that %d points at each side, %d above and %d below are covered on the driver display (area %d)", c.map_dpi, c.map_edge_x, c.map_edge_top, c.map_edge_y, g_set.live_area);
     t_ours = !g_set.map_card && !turn_refused;
     int pw = g_set.live_w, ph = g_set.live_h, coded_w = 0, coded_h = 0, card = STRIP_Y + STRIP_H + 6, tight = 120, under = H_PLANE - SONG_Y + 6, high = H_PLANE;      /* card: the lowest that leaves our card out, in rows of the plane. With a song below the map less than that, tight: what is left is high enough to drive by. under: what the song takes */
     if (g_set.live_area == 3 && (g_set.live_w || g_set.live_h)) {      /* "Custom": a picture of another size, for a driver display that shows more than the car's own theme does */
@@ -345,6 +346,7 @@ void session_open(int wireless)
     else if (c.protocol < 6) c.protocol = 6;           /* 1.1 knows nothing of displays; aasdk, which has their fields, asks for 1.6 */
   }
   map_low = song ? 1 : g_set.map_song && wide ? -1 : 0;
+  c.map_touch = wide && g_set.live_touch;
   aac_asked = c.aac = wireless && g_set.wifi_aac && !aac_refused;
   c.sound_ahead = wireless ? 16 : 0;
   c.location = g_set.car_position && !old_unit();      /* only if it is wanted, and only seen on a 3.2 */
@@ -365,6 +367,8 @@ void session_open(int wireless)
   map_ours = ours_map; map_over = 0; map_quiet = 0; turn_ours = t_ours;
   __atomic_store_n(&map_pic, c.map_pic_w << 16 | c.map_pic_h, __ATOMIC_RELEASE);
   __atomic_store_n(&map_wide, wide, __ATOMIC_RELEASE);
+  pinch.on = c.map_touch; pinch.step = 0;
+  pinch.x = (c.map_pic_w ? c.map_pic_w : c.map_w) / 2; pinch.y = (c.map_edge_top + (c.map_pic_h ? c.map_pic_h : AA_MAP_H) - c.map_edge_y) / 2;
   started_at = stats_at = GetTickCount();
   memset(&before, 0, sizeof before);
   fingers_reset(uw);
@@ -540,8 +544,36 @@ void session_touch(int kind, int id, int x, int y)
   gesture_log();
   lock_out(&lk);
 }
+/* A test: does the phone's map on the driver display answer to fingers? Android Auto brings them there by their place; whether Google Maps listens was not to be seen in its program. One pinch
+ * is two fingers level with each other, 120 points apart and then 240, or the other way round: a step in each beat, some 0.3 s in all. They rest before they go, so that nothing is flung. */
+enum { PINCH_NEAR = 60, PINCH_FAR = 120, PINCH_MOVES = 10, PINCH_REST = 3 };
+void session_map_pinch(int in)
+{
+  lock_in(&lk);
+  int can = core && pinch.on && !map_over && session_stage() == AA_RUNNING;
+  if (can && !pinch.step) { pinch.in = in; pinch.step = 1; }
+  lock_out(&lk);
+  LOG("[map] a pinch to zoom %s: %s", in ? "in" : "out", can ? "it is sent" : "there is no live map that takes fingers");
+}
+static void pinch_tick(void)
+{
+  lock_in(&lk);
+  int n = pinch.step, moved = n - 2 < 0 ? 0 : n - 2 > PINCH_MOVES ? PINCH_MOVES : n - 2, far = (PINCH_FAR - PINCH_NEAR) * moved / PINCH_MOVES;
+  int d = pinch.in ? PINCH_NEAR + far : PINCH_FAR - far;
+  aa_point p[2] = { { 0, pinch.x - d, pinch.y }, { 1, pinch.x + d, pinch.y } };
+  if (!n) { lock_out(&lk); return; }
+  if (session_stage() != AA_RUNNING) { pinch.step = 0; lock_out(&lk); return; }
+  pinch.step++;
+  if (n == 1) aa_map_touch(core, AA_DOWN, 0, p, 1);
+  else if (n == 2) aa_map_touch(core, AA_DOWN_MORE, 1, p, 2);
+  else if (n <= 2 + PINCH_MOVES + PINCH_REST) aa_map_touch(core, AA_MOVE, 0, p, 2);
+  else if (n == 3 + PINCH_MOVES + PINCH_REST) aa_map_touch(core, AA_UP_ONE, 1, p, 2);
+  else { aa_map_touch(core, AA_UP, 0, p, 1); pinch.step = 0; }
+  lock_out(&lk);
+}
 void session_touch_tick(void)                          /* fifty times a second: a finger that went is told after a moment, see fingers.h */
 {
+  if (core && pinch.step) pinch_tick();
   if (!core || !fingers_down()) return;
   lock_in(&lk);
   if (session_stage() == AA_RUNNING) fingers_tick(GetTickCount(), tell_phone, 0); else fingers_let_go(0, 0);
