@@ -150,9 +150,8 @@ Made small, the app goes on showing Android Auto over the whole width, at the sa
 full screen back while it is still starting; then the app asks again, a few times at most, until it stays or you touch something in the small view. Off, it opens as the car opens it.
 
 ## The certificate
-A phone only talks to a car that shows a head unit certificate signed for Android Auto. Android Auto+ ships with the public one that aasdk, OpenAuto and the
-other open head units use (`assets/default-cert.pem` and `default-key.pem`, from [aasdk](https://github.com/opencardev/aasdk) — a widely shared certificate, "not a
-secret", Google-issued to a radio maker). So out of the box you bring nothing, and the phone that accepted it in testing was an ordinary one.
+A phone only talks to a car that shows a head unit certificate signed for Android Auto. Android Auto+ ships with the public one
+reused from [OpenAuto Prodigy](https://github.com/mrmees/openauto-prodigy) (`assets/default-cert.pem` and `default-key.pem`). So out of the box you bring nothing, and the phone that accepted it in testing was an ordinary one.
 
 It is shared, so Google could in principle revoke it one day. To use your own instead, put a matching `headunit.crt` and `headunit.key` on a USB stick in a
 folder named `AAProdigy`; the app takes them over and they override the built-in one.
