@@ -28,7 +28,7 @@ import second  # noqa: E402
 STORY = sys.argv[1] if len(sys.argv) > 1 else "1"
 VERBOSE = "-v" in sys.argv
 PKG = os.path.join(HERE, "build", "pkg")
-TEST = os.path.join(HERE, "build", "ihu", "test.exe") if STORY in ("106", "107", "113", "119", "135", "139", "140", "141", "149") else None      # python build.py test: with stand-ins for the map's decoder and surface
+TEST = os.path.join(HERE, "build", "ihu", "test.exe") if STORY in ("106", "107", "113", "119", "135", "139", "140", "141", "149", "157") else None      # python build.py test: with stand-ins for the map's decoder and surface
 CPU = os.environ.get("CPU", "A9")                        # A9: the processor of an IHU 3.0; A15: of a 3.2
 OUT = os.path.join(HERE, "build", "emulate", CPU + "-" + STORY)
 CERTS = os.path.join(HERE, "build", "host", "certs")
@@ -306,7 +306,7 @@ VIDEO, unit30 = 0x40000000, None                       # an IHU 3.0: its video m
 def make_30(plane=False, **k):
     """plane: as the unit comes, with its own filters and video plane (graph30.c); otherwise the setting that asks for vdp.c"""
     global unit30
-    if STORY not in ("139", "140", "141", "142"): Plane.fails = "DTD1:"      # a unit without that driver: the map goes into the car's own two buffers
+    if STORY not in ("139", "140", "141", "142", "157"): Plane.fails = "DTD1:"      # a unit without that driver: the map goes into the car's own two buffers
     missing.add("libomxr_core.dll"); uc.mem_map(VIDEO, second.SIZE)
     if not plane: os.makedirs(DATA, exist_ok=True); open(os.path.join(DATA, "settings.txt"), "a", newline="").write("decoder_30 = 1\r\n")
     unit30 = second.Second(uc.mem_read, uc.mem_write, VIDEO, lambda name: events.__setitem__(Usb.events[name], True), picture, **k)
@@ -331,6 +331,7 @@ class Plane:
     fails, version, frames, calls, looks = "", "11.103", [], [], []
     old, at = False, 0x1B6                              # old: an IHU 3.0, whose object looks different; at: the first of the two registers
     lost = False                                          # its registers hold something else
+
     wrote = 0                                             # bytes copied into the display's memory
 
     mapped, goes = False, False
@@ -2827,6 +2828,12 @@ def story_142():
     check("they are back, and the note is gone", [Plane.regs[0x1B6], Plane.regs[0x1B7]] == Plane.cars and not os.path.exists(own) and "put back: done" in the_log(), (Plane.regs, Plane.cars, the_log()[-900:]))
 
 
+def story_157():
+    """an IHU 3.0: a map that moves is painted by two, and it is right"""
+    p = own_memory("11.207", 0x1A2); pictures(p, 40); t = the_log(); bright = lambda f: {i // 4 for i in range(1, len(f), 4) if f[i] > 200} - {0}
+    check("the pictures are right", len(Plane.frames) >= 40 and {len(bright(f[1])) for f in Plane.frames[-20:]} == {1}, len(Plane.frames)); check("what painting costs is in the log", "[plane] painting took" in t)
+
+
 def story_151():
     """where the car is: the phone is told, the log is not"""
     start(); place(4); advance(3000); check("as it comes the car is not asked for its position", not Car.place and not Car.place_asked)
@@ -2932,6 +2939,27 @@ def story_156():
     check("the big screen has felt none of it", not p.touches, p.touches)
     p.map_touches.clear(); emit("command(int,int)", 31, 1); advance(100); unplug(); advance(3000); p = new_phone(); plug(p); check("the cable pulled in the middle of it: the next connection is as ever", session(p)); advance(1000)
     check("and nothing of the old pinch goes on there", not p.map_touches, p.map_touches); pinch(1, 120, 240); unplug(); advance(2500)
+
+
+def story_158():
+    """the sound is still the app's but no music has been asked for: a direction that the phone is allowed to speak is heard"""
+    def direction(p):
+        """the phone asks to speak, does so for 400 ms and gives the sound back: is it allowed, and how loud is what the car then plays"""
+        was = {k: len(v) for k, v in Car.played.items()}
+        p.message(0, 18, pb((1, 3))); advance(500); allowed = p.last(0, 19)[0][1] != 3
+        p.message(5, 0x8001, pb((1, 4), (2, 0)))
+        for i in range(20): p.data(5, i * 20000, struct.pack("<320h", *[4000, -4000] * 160)); advance(20)
+        advance(700); new = [bytes(v[was.get(k, 0):]) for k, v in Car.played.items()]; p.message(0, 18, pb((1, 4))); advance(300)
+        return allowed, max([abs(x) for b in new for x in struct.unpack("<%dh" % (len(b) // 2), b)], default=0)
+    start(); place(4); advance(2000); p = new_phone(); plug(p); check("up", session(p))
+    p.message(0, 18, pb((1, 1))); advance(600); allowed, loud = direction(p); check("over music it is heard", allowed and loud > 1000, (allowed, loud))
+    unplug(); advance(4000); p = new_phone(); plug(p); check("the cable out and in: the next session", session(p)); advance(300)
+    allowed, loud = direction(p); check("allowed and heard, with no music before it", allowed and loud > 1000, (allowed, loud, the_log()[-600:]))
+    n = len(p.got); Car.sound_free = False; tell_car(6, 0); advance(2000); Car.sound_free = True; tell_car(6, 1); advance(1500)
+    told = [m[0][1] for c, _, k, m in p.got[n:] if (c, k) == (0, 19)]; check("a call after it: a phone that never asked for music is not told that it has the sound again", 1 not in told, told)
+    p.message(0, 18, pb((1, 1))); advance(600); Car.sound_free = False; tell_car(6, 0); advance(400); check("a call takes the sound", p.last(0, 19)[0] == (1, 3), p.last(0, 19))
+    p.message(0, 18, pb((1, 4))); advance(2000); Car.sound_free = True; tell_car(6, 1); advance(800)
+    allowed, loud = direction(p); check("after the call: allowed and heard", allowed and loud > 1000, (allowed, loud, the_log()[-600:]))
 
 
 try:
