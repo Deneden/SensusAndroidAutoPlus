@@ -234,6 +234,7 @@ class Usb:                                             # aoap.dll and the bus, a
     refuses, deaf, back_at = False, False, 0
     view = False                                         # the service's story: the app runs as well
     unheard, reset_at, talk_at = 0, 0, 0                # when an event nobody waits for goes to the car's app; when the accessory was last reset, and read from
+    empties = False                                    # the car's app empties the driver's list when an accessory is reset, too (seen in the logs of 26 to 29 December)
     beside = None                                      # a phone in the other socket, DUM3:, which the driver does not care for: a reset does nothing
 
 
@@ -614,7 +615,9 @@ def on_call(_uc, at, _size, _):
     elif n.startswith("?utf16@"): r = u32(arg(0))
     elif n.startswith("?qInstallMessageHandler"): Car.qt_handler = arg(0)
     elif n.startswith("?fromLocalFile"): w32(arg(0), u32(arg(1))); r = arg(0)
-    elif n.startswith("?setSource"): props["source"] = wstr(u32(arg(1)))
+    elif n.startswith("?setSource"):
+        props["source"] = wstr(u32(arg(1)))
+        if slow_page: return pause("page", now + slow_page, None, lambda: 0)
     elif n == "??0QVariant@@QAA@H@Z": w32(arg(0), 1, arg(1)); r = arg(0)
     elif n == "??0QVariant@@QAA@ABVQString@@@Z": s = alloc(4); w32(s, u32(arg(1))); w32(arg(0), 2, s); r = arg(0)
     elif n.startswith("?setProperty"): props[cstr(arg(1))] = variant(arg(2)); r = 1
@@ -902,7 +905,7 @@ def aoa_control(_h, code, inp, _n, out, out_n, got):
     elif code == 0x80002000:
         Usb.registered = bytes(uc.mem_read(inp, 0x30C))
         if Usb.registered not in Usb.known: Usb.known.append(Usb.registered)
-    elif code == 0x00222008: Usb.accessory_resets += 1; Usb.reset_at, Usb.talk_at = now, 0; Usb.connected = Usb.stock_on = False; Usb.phone.out = b""; Usb.enum_at = now + 350
+    elif code == 0x00222008: Usb.accessory_resets += 1; Usb.reset_at, Usb.talk_at = now, 0; Usb.connected = Usb.stock_on = False; Usb.phone.out = b""; Usb.enum_at = now + 350; Usb.delete_at = now + 10 if Usb.empties else Usb.delete_at
     else: last_error = 87; return 0
     return 1
 
@@ -1052,6 +1055,7 @@ def expected(n, w, h, row, rows, x, cw):
     return b"".join(y[i * row + x:i * row + x + cw] for i in range(h)), b"".join(uv[i * row + x:i * row + x + cw] for i in range(h // 2))
 
 
+slow_page = 0                                          # how long the page takes to load: 13 s and more when the car starts the app; the other threads run meanwhile
 def start(state=3, new=False):
     global layout, gui
     if not new:                                          # the stories are told with turn by turn and roundabouts ours, as before 3.4.11: a unit that has had its new values
@@ -1060,7 +1064,9 @@ def start(state=3, new=False):
     layout = (8, 320, 748, 576, 8, 499, 3) if state == 3 else (0, 0, 0, 0, 0, 0, state)
     cmd = alloc(256); wput(cmd, '0x00000004 0x000000da "" "" 0:3:1:0:0x0a:2')
     gui = Thread(base + entry, (1, 0, cmd), "GUI"); all_threads.append(gui)
-    check("start-up reaches the event loop", run(gui) == "exec")
+    r = run(gui)
+    if r == "page": advance(slow_page); r = run(gui, gui.then())
+    check("start-up reaches the event loop", r == "exec")
     check("the page is the app's own", props["source"].endswith("\\app\\qml\\main.qml"))
 
 
@@ -1839,6 +1845,62 @@ def story_181():
     resume = 1; start(2); advance(1000); place(3); asks = lambda: len(full_asked)
     advance(100000); n = asks(); check("asked for every five seconds (%d times)" % n, 17 <= n <= 21, n); place(4); advance(11000); check("given late: it stays", "full screen stays" in the_log())
     place(3); advance(20000); check("made small after that, it stays small", asks() == n, asks() - n)
+
+
+def story_182():
+    """the car starts the app, which takes long, with a phone on the cable: it is found meanwhile, left alone until the page is up, and then ours without a wait"""
+    global slow_page
+    want_map(); slow_page = 12000; Usb.stock = True; p = new_phone(); plug(p); start(); t = now
+    check("found while the page loads, but not touched", "found before the page is up" in the_log() and not Usb.resets and not Usb.registered and not Usb.connected, (Usb.resets, the_log()[-1500:]))
+    ok = until(lambda: Usb.connected, 10000); check("switched over right after it (%d ms; the phone itself takes 1500 of them)" % (now - t), ok and now - t <= 1800 and Usb.resets == 1, (now - t, Usb.resets))
+    ok = until(lambda: Usb.phone.services, 10000); check("and the session has begun (%d ms)" % (now - t), ok and now - t <= 3000, (now - t, the_log()[-1500:]))
+    advance(1500); log = the_log(); check("the car's own app was kept out before the page was up", log.index("events are heard here first") < log.index("entering the event loop")); check("not before the car has said what display it has", log.index("the driver display is of kind") < log.index("[session] a new one"))
+    check("nothing is left to the car first", "Giving the car" not in log and not Usb.stock_on and not Usb.stolen); check("up to pictures", session(Usb.phone), log[-1500:])
+    place(4); unplug(); advance(3000); p = new_phone(); plug(p); t = now; ok = until(lambda: Usb.connected, 10000)
+    check("plugged in while the app is open (%d ms, 1850 of them the bus and the phone)" % (now - t), ok and now - t <= 2600 and session(p), now - t)
+
+
+def story_183():
+    """a phone that is an accessory already, as the car's own app had it; that one empties the driver's list when it is reset"""
+    Usb.stock = Usb.stock_on = Usb.empties = True; p = new_phone(); plug(p); Usb.enum_at = 0; Usb.connected = True; Usb.known = [known_phone()]; p.out = rnd.randbytes(8235)
+    start(); place(4); t = now; ok = until(lambda: Usb.accessory_resets == 1 and Usb.connected, 15000)
+    check("connected anew without a second reset (%d ms)" % (now - t), ok and now - t <= 2600 and not Usb.resets and Usb.deleted == 1 and "on it again: ok" in the_log(), (now - t, Usb.resets, Usb.deleted, the_log()[-1500:]))
+    check("and it is ours", session(Usb.phone) and not Usb.stolen and not Usb.stock_on, the_log()[-1500:]); check("no serial number in the log", "R58M12345" not in the_log())
+
+
+def story_184():
+    """the same, but the driver's list was empty: nobody asks the phone when it is back, and that is noticed"""
+    Usb.stock = Usb.stock_on = True; p = new_phone(); plug(p); Usb.enum_at = 0; Usb.connected = True; Usb.known = []; p.out = rnd.randbytes(8235)
+    Usb.beside = (0x22D9, 0x2764, "CABLE2")            # another device beside it is not taken for the phone
+    start(); place(4); t = now; ok = until(lambda: Usb.resets and Usb.connected, 20000)
+    check("ours after one more reset (%d ms)" % (now - t), ok and now - t <= 12500 and Usb.accessory_resets == 1, (now - t, Usb.accessory_resets, the_log()[-1500:]))
+    check("and it is ours", session(Usb.phone), the_log()[-1500:]); unplug(); Usb.beside = None; advance(4000)
+    n, m = Usb.accessory_resets, Usb.resets; p = new_phone(); plug(p); Usb.enum_at = 0; Usb.known = []; Usb.connected = True; events[Usb.events["AOA_DEVICEATTACH_EVENT"]] = False
+    t = now; ok = until(lambda: Usb.accessory_resets == n + 1 and Usb.connected, 20000)
+    check("with nothing beside it: noticed at once (%d ms)" % (now - t), ok and now - t <= 5000 and session(Usb.phone), (now - t, Usb.resets - m, the_log()[-1500:]))
+
+
+def story_185():
+    """the wrong socket: the driver says nothing of a phone there. It is said after four seconds, not nine"""
+    start(); place(4); advance(2000); Usb.beside = (0x22D9, 0x2764, "CABLE2"); t = now
+    ok = until(lambda: "another USB socket" in props["detail"], 20000); check("the other socket is named (%d ms)" % (now - t), ok and now - t <= 5500, now - t)
+    n = Usb.resets; ok = until(lambda: "does not switch" in props["head"], 60000); check("and after all tries it says so (%d ms)" % (now - t), ok and now - t <= 27000, now - t)
+    p = new_phone(); plug(p, "NEW1"); check("a phone in the right one is ours", until(lambda: Usb.connected, 60000) and session(p), the_log()[-1500:])
+
+
+def story_186():
+    """an IHU 3.0 keeps the waits it was tried with"""
+    missing.add("libomxr_core.dll"); Usb.stock = True; start(); place(4); advance(4000); check("nothing before the page", "before the page is up" not in the_log())
+    p = new_phone(); plug(p); t = now; until(lambda: Usb.resets, 20000); check("the car gets its four seconds (%d ms)" % (now - t), 4000 <= now - t <= 5600, now - t)
+    check("then it is ours", until(lambda: Usb.connected, 5000) and session(Usb.phone), the_log()[-1500:])
+
+
+def story_187():
+    """an 8-inch driver display and a phone that is there from the start: it is never offered the map"""
+    want_map(); Plane.kind = 1; Usb.stock = True; p = new_phone(); plug(p); start(); place(4); t = now
+    ok = until(lambda: Usb.phone.services, 10000); check("the session waits for the second word on the display (%d ms)" % (now - t), ok and now - t <= 3500, now - t)
+    check("no map is offered", session(Usb.phone) and 11 not in Usb.phone.services, list(Usb.phone.services))
+    unplug(); advance(3000); Plane.kind = 2
 
 
 def story_21():
