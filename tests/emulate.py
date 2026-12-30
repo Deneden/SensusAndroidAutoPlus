@@ -982,7 +982,7 @@ def until(what, ms=20000):
 
 def place(state):
     global layout
-    layout = {2: (0, 0, 0, 0, 0, 0, 2), 3: (8, 320, 748, 576, 8, 499, 3), 4: (10, 56, 748, 856, 10, 56, 4)}[state]
+    layout = {1: (0, 0, 0, 0, 0, 0, 1), 2: (0, 0, 0, 0, 0, 0, 2), 3: (8, 320, 748, 576, 8, 499, 3), 4: (10, 56, 748, 856, 10, 56, 4)}[state]
     emit("notifyWillSetWidgetState()"); advance(100); emit("notifyDidSetWidgetState()")
 
 
@@ -1804,12 +1804,13 @@ def story_19():
     global resume, clock_ahead, now
     resume = 0x32F301; start(2); asks = lambda: len(full_asked)
     advance(1500); check("collapsed: not at once", asks() == 0); advance(1500); check("then it asks for full screen", asks() == 1 and "started by the car" in the_log(), asks())
-    advance(20000); check("three times, and no more", asks() == 3, asks()); advance(20000); check("also later", asks() == 3, asks())
-    place(3); advance(700); check("opened: not at once", asks() == 3, asks()); advance(1500); check("but a second later", asks() == 4, asks())
-    place(4); advance(4600); place(3); advance(2500); check("taken back after 4.6 s, as seen in a car: asked for again", asks() == 5, asks())
-    place(4); advance(12000); check("it stays", "full screen stays" in the_log()); place(3); advance(15000); check("made small after that, it stays small", asks() == 5, asks())
-    advance(180000); clock_ahead += 7200; advance(3000); check("the unit has slept: asked for again", asks() == 6 and "the unit has slept" in the_log(), asks())
-    advance(1000); emit("finger(int,int,int,int)", 0, 1, 5000, 5000); emit("finger(int,int,int,int)", 1, 1, 5000, 5000); advance(20000); check("a finger in the small view: no more", asks() == 6, asks())
+    advance(20000); check("after 2, 7 and 15 s", asks() == 3, asks()); advance(20000); check("and then every ten seconds, as some cars need long to start", asks() == 5, asks())
+    place(1); advance(25000); check("something else is there: not asked for", asks() == 5, asks()); place(2); advance(3000); check("collapsed again: once, not all at once", asks() == 6, asks()); base = 6
+    place(3); advance(700); check("opened: not at once", asks() == base, asks()); advance(4500); check("but a little later", asks() == base + 1, asks()); base -= 3
+    place(4); advance(4600); place(3); advance(2500); check("taken back after 4.6 s, as seen in a car: asked for again", asks() == base + 5, asks())
+    place(4); advance(12000); check("it stays", "full screen stays" in the_log()); place(3); advance(15000); check("made small after that, it stays small", asks() == base + 5, asks())
+    advance(180000); clock_ahead += 7200; advance(3000); check("the unit has slept: asked for again", asks() == base + 6 and "the unit has slept" in the_log(), asks())
+    advance(1000); emit("finger(int,int,int,int)", 0, 1, 5000, 5000); emit("finger(int,int,int,int)", 1, 1, 5000, 5000); advance(20000); check("a finger in the small view: no more", asks() == base + 6, asks())
     clock_ahead += 7200; advance(1300); emit("command(int,int)", 14, 0); advance(15000); s = open(os.path.join(DATA, "settings.txt")).read(); n = asks()
     check("switched off, and kept", props["fullScreen"] == 0 and "full_screen = 0" in s, s); clock_ahead += 7200; advance(20000); check("it no longer asks", asks() == n, asks() - n)
 
@@ -1818,8 +1819,26 @@ def story_20():
     """the car starts the app, and full screen is taken back every time"""
     global resume
     resume = 1; start(2); advance(1000); place(3); asks = lambda: len(full_asked)
-    for k in range(5): advance(2500); place(4); advance(3000); place(3)
-    advance(20000); check("three times at most", asks() == 3 and "not asked for again" in the_log(), asks())
+    for k in range(2): advance(6000); check("asked for, time %d" % (k + 1), asks() == k + 1, asks()); place(4); advance(3000); place(3)
+    advance(6000); check("and once more", asks() == 3, asks()); place(4); advance(3000); place(3)
+    for k in range(2): advance(10000); check("then only after a longer wait", asks() == 3 + k, asks()); advance(7000); check("of 15 s", asks() == 4 + k, asks()); place(4); advance(3000); place(3)
+    advance(60000); check("five times at most", asks() == 5 and "not asked for again" in the_log(), asks())
+
+
+def story_180():
+    """the car needs long to start: full screen is asked for during two minutes, and then no more"""
+    global resume
+    resume = 1; start(2); asks = lambda: len(full_asked)
+    advance(121000); n = asks(); check("collapsed: asked for all the time (%d times)" % n, 12 <= n <= 14, n); advance(60000); check("two minutes, and no more", asks() == n, asks() - n)
+    place(3); advance(2500); check("opened after that: asked for once", asks() == n + 1, asks() - n); advance(60000); check("and not again", asks() == n + 1, asks() - n)
+
+
+def story_181():
+    """the car needs long to start, and does not answer while the app is open"""
+    global resume
+    resume = 1; start(2); advance(1000); place(3); asks = lambda: len(full_asked)
+    advance(100000); n = asks(); check("asked for every five seconds (%d times)" % n, 17 <= n <= 21, n); place(4); advance(11000); check("given late: it stays", "full screen stays" in the_log())
+    place(3); advance(20000); check("made small after that, it stays small", asks() == n, asks() - n)
 
 
 def story_21():
