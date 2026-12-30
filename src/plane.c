@@ -67,8 +67,6 @@ static int state;                                      /* 0 closed, 1 open, -1 i
 static int next, uncovered;                            /* uncovered: the navigation had hidden the plane and it was shown for us */
 static u32 frames, taken, slowest, last_at;
 static u32 taken_row, taken_at;                        /* how many times in a row, and when last */
-static u32 fade_start;                                  /* a day<->night change: the map dips through black over FADE ms so it does not flash. 0: none */
-#define FADE 600
 static volatile int hold;                              /* the last run ended while this was starting */
 static int marked;
 static int looked_ok;                                  /* the unit's library has all that is needed */
@@ -442,7 +440,7 @@ static u32 worked_ms(void)                             /* how long this thread h
 static struct {                                        /* one picture on its way into a buffer: made by paint, only read by those who paint its rows */
   const cluster_picture *p;
   u8 *to; u32 *was, *copy;                             /* the buffer; what is in it, 0: not known; where that is kept, 0: nowhere */
-  int turn, sized, still, dim, left, top, ph, ox, oy, dw, dh, n, odd;
+  int turn, sized, still, left, top, ph, ox, oy, dw, dh, n, odd;
   u32 frame;
 } job;
 static u16 from_x[W];                                  /* which of its points each point of the plane shows */
@@ -466,9 +464,8 @@ static void paint_rows(int who, int first, int end)
       for (int i = 0; i < job.dw; i++) line[job.ox + i] = wide[from_x[i] + job.odd < job.n ? from_x[i] + job.odd : job.n - 1];
     }
     if (job.turn) strip_row(r, line, 0, W);
-    if (job.dim < 256) for (int i = 0; i < W; i++) { u32 x = line[i]; line[i] = 0xFF000000u | ((x & 0xFF) * job.dim >> 8) | ((((x >> 8) & 0xFF) * job.dim >> 8) << 8) | ((((x >> 16) & 0xFF) * job.dim >> 8) << 16); }
     u32 any = 0;
-    u64 other = job.dim < 256 || !was || anyway ? ~0ull : on_30() ? row_moved(was, line, W, &any) : row_differs(was, line, W);
+    u64 other = !was || anyway ? ~0ull : on_30() ? row_moved(was, line, W, &any) : row_differs(was, line, W);
     near += any;
     for (int g = 0; g < GROUPS; g++) {
       int from = g;
@@ -503,15 +500,9 @@ static void paint(int k, const cluster_picture *p, int turn)       /* the W x H 
     if (left + n > p->w) n = (p->w - left) & ~15;
     if (n < 16) n = 16;                                /* plane_draw takes nothing narrower than 64 */
   }
-  int dim = 256;                                       /* day<->night: dip through black. 256: full, 0: black */
-  if (fade_start) {
-    u32 e = GetTickCount() - fade_start; int half = FADE / 2;
-    if ((int)e < 0) e = 0;                             /* the start is made odd, so it can lie a millisecond ahead */
-    if (e >= FADE) fade_start = 0; else { int d = (int)e - half; dim = (d < 0 ? -d : d) * 256 / half; }
-  }
   static u32 look_in[2];                               /* how our own rows look in each buffer; 0: not known */
-  u32 look = turn && dim == 256 ? strip_look() : 0;
-  job.copy = copy[k]; job.p = p; job.to = mem[k]; job.was = filled[k] ? copy[k] : 0; job.turn = turn; job.sized = sized; job.dim = dim; job.frame = frames;
+  u32 look = turn ? strip_look() : 0;
+  job.copy = copy[k]; job.p = p; job.to = mem[k]; job.was = filled[k] ? copy[k] : 0; job.turn = turn; job.sized = sized; job.frame = frames;
   job.still = look && job.was && look_in[k] == look;
   job.left = left; job.top = top; job.ph = ph; job.ox = ox; job.oy = oy; job.dw = fit_dw; job.dh = fit_dh; job.n = n; job.odd = odd;
   if (on_30()) cost.helped += bands_paint(paint_rows, H); else paint_rows(0, 0, H);
@@ -524,8 +515,6 @@ static int give_up(const char *why, u32 a, u32 b)
   let_go(); mark(0); state = -1;
   return 0;
 }
-
-void plane_fade(void) { fade_start = GetTickCount() | 1; }      /* a day<->night change: dip the live map through black so the switch does not flash */
 
 int plane_draw(const cluster_picture *p, int turn)     /* 0: it does not work, now and until plane_forget */
 {

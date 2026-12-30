@@ -269,7 +269,6 @@ void hud_check(void);                                  /* at the start, as guide
 void hud_dare(void);
 void hud_start(void);                                  /* if the setting asks for it; once */
 void hud_end(void);
-void plane_fade(void);                                  /* a day<->night change: dip the live map through black, so it does not flash the driver */
 
 /* ---- wheel.c: the voice button on the steering wheel ---- */
 void wheel_start(void);
